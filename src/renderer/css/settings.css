@@ -30,6 +30,8 @@
 .set-about p { font-size: var(--fs-12); line-height: 1.5; }
 .kbd-list { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: var(--fs-11); }
 
+.set-sky { margin-top: 12px; }
+
 /* Выбор расцветки */
 .themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 12px; padding: 16px; }
 .theme { display: flex; flex-direction: column; gap: 9px; padding: 6px 6px 10px; border-radius: var(--r-md); text-align: left; transition: background var(--t-fast), box-shadow var(--t-fast); }

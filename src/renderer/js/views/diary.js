@@ -4,13 +4,14 @@ import { icon } from '../lib/icons.js';
 import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows, toast, toggleRow } from '../lib/ui.js';
 import { dm, withYear, lang } from '../lib/i18n.js';
 import { todayKey, parseKey, dayKey, addDays, mondayOf, tr, WEEKDAYS, WEEKDAYS_SHORT, cap, relDay, daysBetween, fmtSize } from '../lib/format.js';
-import { hasLessons, nextSchoolDay, lessonTime, dayProgress, schoolLessons, weekKeys } from './common.js';
+import { hasLessons, nextSchoolDay, lessonTime, dayProgress, schoolLessons, weekKeys, bagDay } from './common.js';
 import { changeText } from './home.js';
 import { shareSchedule } from '../lib/share.js';
+import { subjectIcon, subjectStyle } from '../lib/subjects.js';
 
 let el = null, ctx = null;
 let selected = null;        // выбранный день
-let mode = 'day';           // 'day' | 'week'
+let mode = 'day';           // 'day' | 'week' | 'bag'
 let loadingWeek = null;
 const expanded = new Set();
 
@@ -28,7 +29,7 @@ export function destroy() { el = null; }
 export function update(c, why) { ctx = c; if (why === 'data' || why === 'status') draw(); }
 
 export function key(e) {
-  if (e.target.closest('input,textarea')) return;
+  if (mode === 'bag' || e.target.closest('input,textarea')) return;
   const step = mode === 'week' || e.shiftKey ? 7 : 1;
   if (e.key === 'ArrowLeft') { e.preventDefault(); select(dayKey(addDays(parseKey(selected), -step))); }
   if (e.key === 'ArrowRight') { e.preventDefault(); select(dayKey(addDays(parseKey(selected), step))); }
@@ -76,17 +77,17 @@ function draw() {
     <div class="page-head">
       <div><h1>Дневник</h1><div class="sub">${withYear(range, m6.getFullYear())}${monday === dayKey(mondayOf(new Date())) ? tr(' · текущая неделя') : ''}</div></div>
       <div class="grow"></div>
-      ${!isLoading && keys.some(k => hasLessons(days[k])) ? html`<button class="btn ghost sm" data-share title="Расписание картинкой">${icon('external', 'sm')}Поделиться</button>` : ''}
-      ${seg('mode', [['day', tr('День')], ['week', tr('Неделя')]], mode)}
+      ${mode !== 'bag' && !isLoading && keys.some(k => hasLessons(days[k])) ? html`<button class="btn ghost sm" data-share title="Расписание картинкой">${icon('external', 'sm')}Поделиться</button>` : ''}
+      ${seg('mode', [['day', tr('День')], ['week', tr('Неделя')], ['bag', tr('Рюкзак')]], mode)}
     </div>
-    <div class="weekbar card">
+    ${mode === 'bag' ? bagView(snap) : html`<div class="weekbar card">
       <button class="btn icon quiet" data-nav="-7" title="Предыдущая неделя (Shift+←)">${icon('left')}</button>
       <div class="week-days">${keys.map(k => dayPill(k, days[k]))}</div>
       <button class="btn icon quiet" data-nav="7" title="Следующая неделя (Shift+→)">${icon('right')}</button>
       <div class="wb-sep"></div>
       <button class="btn ghost sm" data-today ${selected === todayKey() ? 'disabled' : ''}>Сегодня</button>
     </div>
-    <div id="diaryBody">${isLoading ? html`<div class="card" style="padding:20px">${skeletonRows(6, 64)}</div>` : mode === 'day' ? dayView(days[selected], snap) : weekView(keys, days, snap)}</div>`);
+    <div id="diaryBody">${isLoading ? html`<div class="card" style="padding:20px">${skeletonRows(6, 64)}</div>` : mode === 'day' ? dayView(days[selected], snap) : weekView(keys, days, snap)}</div>`}`);
 
   hydrate(el);
   placeSegThumbs(el);
@@ -103,7 +104,45 @@ function draw() {
     const done = toggleRow(row);
     if (done !== null) ctx.toggleHomework(row.dataset.hw, done);
   });
+  on(el, 'click', '[data-subject]', (_e, b) => ctx.openSubject(b.dataset.subject, b.closest('.lesson')));
+  on(el, 'click', '[data-bag]', (_e, row) => {
+    const done = toggleRow(row), rows = [...el.querySelectorAll('[data-bag]')], n = rows.filter(r => r.classList.contains('done')).length;
+    if (done === null) return;
+    bagCount(n, rows.length);
+    ctx.toggleHomework(row.dataset.bag, done, n === rows.length ? tr('Рюкзак собран!') : '');
+  });
   on(el, 'click', '[data-official]', () => window.kd.openOfficial('diary'));
+}
+
+// ---------- Рюкзак ----------
+// Отметки хранятся вместе с галочками заданий, ключ: дата и предмет
+const bagId = (k, subject) => `bag:${k}:${subject}`.slice(0, 80);
+const bagText = (n, total) => (n === total ? tr('Рюкзак собран!') : `${n} / ${total}`);
+function bagCount(n, total) {
+  const c = $('#bagCount', el);
+  c.textContent = bagText(n, total);
+  c.classList.toggle('green', n === total);
+  $('.bag-bar i', el).style.width = (n / total) * 100 + '%';
+}
+function bagView(snap) {
+  if (!snap.fetchedAt) return html`<div class="card" style="padding:20px">${skeletonRows(6, 52)}</div>`;
+  const k = bagDay(snap);
+  if (!k) return html`<div class="card">${empty({ picto: 'moon', title: 'Собирать нечего', text: 'Учебных дней впереди нет' })}</div>`;
+  const done = ctx.state.homeworkDone || {}, items = new Map();
+  for (const l of schoolLessons(snap.days[k])) {
+    const it = items.get(l.subject) || { subject: l.subject, hw: [], test: false };
+    it.hw.push(...l.homework.map(h => h.text)); it.test = it.test || l.isTest;
+    items.set(l.subject, it);
+  }
+  const list = [...items.values()], n = list.filter(x => done[bagId(k, x.subject)]).length;
+  return html`<section class="card bag rise">
+    <div class="bag-head"><h2>${cap(WEEKDAYS[parseKey(k).getDay()])}, ${dm(parseKey(k))}</h2><span class="chip accent">${relDay(k)}</span><span class="grow"></span><span class="chip ${n === list.length ? 'green' : ''}" id="bagCount">${bagText(n, list.length)}</span></div>
+    <div class="bag-bar"><i style="width:${(n / list.length) * 100}%"></i></div>
+    ${list.map(x => { const id = bagId(k, x.subject), on = !!done[id]; return html`<div class="bag-item ${on ? 'done' : ''}" data-bag="${id}" role="checkbox" aria-checked="${String(on)}" tabindex="0">
+      <span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${subjectIcon(x.subject)}
+      <div class="bag-main"><b class="truncate">${x.subject}</b>${x.hw.length ? html`<span class="truncate">${x.hw.join('; ')}</span>` : ''}</div>
+      ${x.test ? html`<span class="chip amber">${icon('test', 'sm')}к/р</span>` : ''}</div>`; })}
+  </section>`;
 }
 
 function dayPill(k, day) {
@@ -147,7 +186,7 @@ function lessonCard(l, i, snap, p) {
     <div class="ls-side"><div class="ls-num num">${l.number != null ? l.number : '·'}</div>${t ? html`<div class="ls-time mono">${t.start}<br><span>${t.end}</span></div>` : ''}</div>
     <div class="ls-main">
       <div class="ls-top">
-        <h3 class="ls-subj">${l.subject}</h3>
+        <button class="ls-open" data-subject="${l.subject}" title="Открыть страницу предмета">${subjectIcon(l.subject)}<h3 class="ls-subj">${l.subject}</h3>${icon('right', 'sm')}</button>
         ${cur ? html`<span class="chip red live"><span class="dot"></span>идёт сейчас</span>` : ''}
         ${l.isTest ? html`<span class="chip amber">${icon('test', 'sm')}проверочная работа</span>` : ''}
         ${l.change ? html`<span class="chip red">${icon('swap', 'sm')}${changeText(l.change)}</span>` : ''}
@@ -187,7 +226,7 @@ function weekView(keys, days, snap) {
     return html`<section class="wk-col card rise ${k === todayKey() ? 'today' : ''}" style="--i:${ci}">
       <button class="wk-col-head" data-day="${k}"><span class="eyebrow">${WEEKDAYS_SHORT[d.getDay()]}</span><b class="num">${dm(d, true)}</b></button>
       <div class="wk-list">${!day ? html`<div class="faint wk-empty">нет данных</div>` : !day.lessons.length ? html`<div class="faint wk-empty">уроков нет</div>` : day.lessons.map(l => l.isBreak ? html`<div class="wk-break"></div>` : html`
-        <button class="wk-item ${l.change ? 'changed' : ''}" data-day="${k}" title="${l.subject}${l.room ? tr(' · каб. ') + l.room : ''}">
+        <button class="wk-item ${l.change ? 'changed' : ''}" style="--sc:var(--c${subjectStyle(l.subject).color})" data-day="${k}" title="${l.subject}${l.room ? tr(' · каб. ') + l.room : ''}">
           <span class="wk-n mono">${l.number != null ? l.number : '·'}</span>
           <span class="wk-s truncate">${l.subject}</span>
           <span class="wk-flags">${l.homework.length ? raw('<i class="d-hw"></i>') : ''}${l.isTest ? raw('<i class="d-test"></i>') : ''}${l.change ? raw('<i class="d-change"></i>') : ''}</span>

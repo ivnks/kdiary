@@ -75,4 +75,10 @@ function group(items) {
   return out;
 }
 
-module.exports = { diff, group };
+// С включённым PIN-кодом содержимое не показываем: только сколько и чего нового
+function plain(items) {
+  return Object.keys(MANY).map(type => items.filter(i => i.type === type)).filter(l => l.length)
+    .map(l => ({ type: l[0].type, view: l[0].view, title: tr(MANY[l[0].type], l.length), body: '' }));
+}
+
+module.exports = { diff, group, plain };

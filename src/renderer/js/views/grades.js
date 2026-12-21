@@ -4,6 +4,7 @@ import { icon } from '../lib/icons.js';
 import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows } from '../lib/ui.js';
 import { todayKey, parseKey, dayKey, addDays, tr, fmtDate, average, fmtAvg, plural, gradeClass, daysBetween } from '../lib/format.js';
 import { dm } from '../lib/i18n.js';
+import { subjectIcon } from '../lib/subjects.js';
 import { openRecap } from './recap.js';
 import { trendCard, mountTrend, destroyTrend } from './trend.js';
 
@@ -63,7 +64,7 @@ function draw() {
         <div class="g-subj-list">
           <button class="g-subj ${subject === null ? 'on' : ''}" data-subj=""><span class="gs-name">Все предметы</span><span class="gs-spark"></span><b class="gs-avg num">${fmtAvg(average(real))}</b></button>
           ${subjects.map(s => html`<button class="g-subj ${subject === s.name ? 'on' : ''}" data-subj="${s.name}">
-            <span class="gs-name truncate">${s.name}</span>
+            ${subjectIcon(s.name, 'sm')}<span class="gs-name truncate">${s.name}</span>
             <span class="gs-spark">${spark(s.real)}</span>
             <b class="gs-avg num ${gradeClass({ numeric: s.avg != null ? Math.round(s.avg) : null, value: '' })}">${fmtAvg(s.avg)}</b>
           </button>`)}
@@ -78,6 +79,7 @@ function draw() {
   el.scrollTop = scroll;
   on(el, 'click', '.seg[data-seg=period] button', (_e, b) => { period = b.dataset.v; draw(); });
   on(el, 'click', '[data-subj]', (_e, b) => { subject = b.dataset.subj || null; draw(); });
+  on(el, 'click', '[data-open]', (_e, b) => ctx.openSubject(b.dataset.open, b.closest('.g-head')));
   on(el, 'click', '[data-recap]', () => openRecap(ctx.state.snapshot));
   on(el, 'click', '[data-abs]', () => { showAbsences = !showAbsences; draw(); });
 }
@@ -125,6 +127,7 @@ function detail(s, snap) {
         <span class="eyebrow">${s.name ? tr('Предмет') : tr('Обзор')}</span>
         <h2>${s.name || tr('Все предметы')}</h2>
         ${teachers.length ? html`<div class="faint gh-teach">${icon('user', 'sm')}${teachers.join(', ')}</div>` : ''}
+        ${s.name ? html`<button class="btn ghost sm gh-open" data-open="${s.name}">${icon('book', 'sm')}Темы и задания</button>` : ''}
       </div>
       <div class="gh-avg"><canvas data-dots="${fmtAvg(s.avg)}" data-h="54" data-color="--accent-2"></canvas><span class="faint">средний балл</span></div>
       <div class="dist">${dist.map((n, i) => html`<div class="dist-col" title="${i + 1}: ${n}"><i class="${n ? gradeClass({ numeric: i + 1 }) : 'zero'}" style="height:${Math.round((n / maxD) * 100)}%"></i><span class="mono">${i + 1}</span></div>`)}</div>

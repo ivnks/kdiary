@@ -2,6 +2,8 @@
 // Рисует только пока есть движение: когда все точки пришли в конечное состояние,
 // цикл requestAnimationFrame останавливается (часы не грузят процессор впустую).
 
+import { away } from './away.js';
+
 export const GLYPHS = {
   '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
   '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
@@ -51,7 +53,24 @@ const css = c => {
   return tokens.get(c);
 };
 
-const reduced = () => document.documentElement.classList.contains('no-fx') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Точка со свечением рисуется один раз, дальше копируется: размытие на каждом кадре дорого обходится видеокарте
+const sprites = new Map();
+addEventListener('kd:theme', () => sprites.clear());
+function sprite(color, r, blur) {
+  const key = `${color} ${r.toFixed(2)} ${blur.toFixed(2)}`;
+  if (!sprites.has(key)) {
+    if (sprites.size > 60) sprites.clear();
+    const c = document.createElement('canvas'), x = c.getContext('2d'), h = Math.ceil(r + blur * 1.5) + 1;
+    c.width = c.height = h * 2;
+    if (blur) { x.shadowColor = color; x.shadowBlur = blur; }
+    x.fillStyle = color; x.beginPath(); x.arc(h, h, r, 0, 6.2832); x.fill();
+    sprites.set(key, c);
+  }
+  return sprites.get(key);
+}
+const FRAME = 22;   // мс между кадрами: на экранах 144–165 Гц чаще рисовать незачем
+
+const reduced = () => away() || document.documentElement.classList.contains('no-fx') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class DotMatrix {
   // opts: text | pattern, height (px, высота матрицы) | width, color (строка или fn(i)), dim, gap, intro, glow
@@ -139,33 +158,35 @@ export class DotMatrix {
   kick(force) {
     if (force) this._dirty = true;
     if (this.running || this.dead || document.hidden) return;
-    this.running = true;
+    this.running = true; this.last = 0;
     requestAnimationFrame(() => this.frame());
   }
 
   frame() {
     if (this.dead) { this.running = false; return; }
     const now = performance.now(), ctx = this.ctx, p = this.pitch * this.dpr;
+    if (now - this.last < FRAME) { requestAnimationFrame(() => this.frame()); return; }
+    const step = this.last ? Math.min(4, (now - this.last) / 16.7) : 1, ease = 1 - 0.8 ** step;   // скорость не зависит от частоты экрана
+    this.last = now;
     ctx.clearRect(0, 0, this.c.width, this.c.height);
     const R = p * this.o.radius;
     let active = false;
     const fast = reduced(), dim = css(this.o.dim), glow = this.o.glow ? Number(css('--dot-glow')) : 0;
-    for (const s of this.slots) { const color = css(s.color); for (const cell of s.cells) {
+    for (const s of this.slots) { const dot = sprite(css(s.color), R, glow * p * 0.55); for (const cell of s.cells) {
       const goal = now < cell.start ? 0 : cell.target;
-      if (fast) cell.v = goal; else cell.v += (goal - cell.v) * 0.2;
+      if (fast) cell.v = goal; else cell.v += (goal - cell.v) * ease;
       if (Math.abs(goal - cell.v) > 0.01 || now < cell.start) active = true; else cell.v = goal;
       let boost = 0;
-      if (cell.pulse > 0) { active = true; if (now >= cell.pulseAt) { boost = cell.pulse; cell.pulse = Math.max(0, cell.pulse - 0.05); } }
+      if (cell.pulse > 0) { active = true; if (now >= cell.pulseAt) { boost = cell.pulse; cell.pulse = Math.max(0, cell.pulse - 0.05 * step); } }
       const cx = (cell.x + 0.5) * p, cy = (cell.y + 0.5) * p;
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832);
       ctx.fillStyle = dim; ctx.fill();
       if (cell.v > 0.02) {
-        ctx.save();
+        const d = dot.width * (0.86 + 0.14 * cell.v + 0.4 * boost);
+        if (boost && glow) { ctx.globalAlpha = 0.35 * boost; ctx.drawImage(dot, cx - d, cy - d, d * 2, d * 2); }   // вспышка волны
         ctx.globalAlpha = Math.min(1, cell.v);
-        if (glow) { ctx.shadowColor = color; ctx.shadowBlur = glow * p * (0.55 * cell.v + 1.6 * boost); }
-        ctx.beginPath(); ctx.arc(cx, cy, R * (0.86 + 0.14 * cell.v + 0.4 * boost), 0, 6.2832);
-        ctx.fillStyle = color; ctx.fill();
-        ctx.restore();
+        ctx.drawImage(dot, cx - d / 2, cy - d / 2, d, d);
+        ctx.globalAlpha = 1;
       }
     } }
     if (active && !document.hidden) requestAnimationFrame(() => this.frame());

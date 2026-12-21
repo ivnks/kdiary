@@ -5,6 +5,7 @@ import { hydrate } from './ui.js';
 
 let open = null;
 export const modalOpen = () => !!open;
+export const closeModal = () => { if (open) open.close(); };
 
 // onKey(e) вызывается для клавиш, кроме Esc. Возвращает { el, close }.
 export function openModal(content, { cls = '', label = '', onClose, onKey } = {}) {

@@ -27,6 +27,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   tray: true,          // после закрытия окна работать в трее
   trayHintShown: false,
   pet: true,           // кот внизу окна
+  sky: false,          // небо на фоне меняется по времени суток
+  homeCards: 'sched,hw,tests,grades,news', // порядок карточек главной, минус перед именем скрывает
   textSize: 'normal',  // размер текста, см. ZOOM в main.js
   updates: true,       // проверять новую версию на GitHub
   diagnostics: false,  // сохранять сырые ответы e-klase для отладки (только локально)
@@ -40,6 +42,13 @@ const ENUMS = {
   textSize: ['small', 'normal', 'large', 'xlarge'],
   snowAmount: ['light', 'normal', 'blizzard'],
 };
+
+// Порядок карточек главной: каждая ровно один раз, неизвестное отбрасывается
+function homeCards(v) {
+  const all = DEFAULT_SETTINGS.homeCards.split(','), seen = new Set(), out = [];
+  for (const c of String(v).split(',')) { const k = c.replace('-', ''); if (all.includes(k) && !seen.has(k)) { seen.add(k); out.push(c); } }
+  return [...out, ...all.filter(k => !seen.has(k))].join(',');
+}
 
 const dir = () => app.getPath('userData');
 const file = name => path.join(dir(), name);
@@ -60,7 +69,8 @@ function sanitizeSettings(raw) {
   for (const k of Object.keys(DEFAULT_SETTINGS)) {
     if (!(k in raw)) continue;
     const def = DEFAULT_SETTINGS[k];
-    if (typeof def === 'boolean') out[k] = !!raw[k];
+    if (k === 'homeCards') out[k] = homeCards(raw[k]);
+    else if (typeof def === 'boolean') out[k] = !!raw[k];
     else if (typeof def === 'string') { if (ENUMS[k].includes(raw[k])) out[k] = raw[k]; }
     else if (typeof def === 'number') {
       const n = Number(raw[k]);
@@ -150,6 +160,23 @@ function setLogin(c) {
 }
 function clearLogin() { try { fs.rmSync(file('login.bin'), { force: true }); } catch {} }
 
+// PIN-код: соль и хеш, см. lock.js. Если файл есть, но не читается, вход не открываем: нужен «Забыли PIN».
+function loadPin() {
+  if (!fs.existsSync(file('pin.bin'))) return null;
+  try {
+    const b = fs.readFileSync(file('pin.bin')), s = JSON.parse(b[0] === 0x7b ? b.toString('utf8') : safeStorage.decryptString(b));
+    if (s && s.salt && s.hash) return s;
+  } catch {}
+  return { salt: '00', hash: '00'.repeat(32), len: 4, fails: 0, until: 0 };
+}
+function savePin(s) {
+  try {
+    if (!s) fs.rmSync(file('pin.bin'), { force: true });
+    else writeAtomic(file('pin.bin'), canEncrypt() ? safeStorage.encryptString(JSON.stringify(s)) : JSON.stringify(s));
+    return true;
+  } catch { return false; }
+}
+
 // Локальные отметки «ДЗ сделано» (это данные пользователя kDiary, в e-klase их нет)
 function getHomeworkDone() {
   try { return JSON.parse(fs.readFileSync(file('homework-done.json'), 'utf8')) || {}; } catch { return {}; }
@@ -176,7 +203,7 @@ function setSeenVersion(seen) { try { writeAtomic(file('version.json'), JSON.str
 const diagnosticsDir = () => path.join(dir(), 'diagnostics');
 
 module.exports = {
-  getSeenVersion, setSeenVersion,
+  getSeenVersion, setSeenVersion, loadPin, savePin,
   getNotified, setNotified, getLogin, setLogin, clearLogin,
   DEFAULT_SETTINGS, getSettings, setSettings,
   getWindowState, setWindowState,

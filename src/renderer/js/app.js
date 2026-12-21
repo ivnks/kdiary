@@ -5,10 +5,12 @@ import { fmtAgo, firstName } from './lib/format.js';
 import { t as tr, lang, setLang } from './lib/i18n.js';
 import { toast, attachSpotlight } from './lib/ui.js';
 import './lib/sounds.js';
+import { away } from './lib/away.js';
+import { applySky } from './lib/sky.js';
 import { showSync, stepSync, hideSync, syncShown } from './lib/syncscreen.js';
 import { applyPet, petCheer } from './lib/pet.js';
 import { applyWinter } from './lib/winter.js';
-import { modalOpen } from './lib/modal.js';
+import { modalOpen, closeModal } from './lib/modal.js';
 import { showUpdate, showWhatsNew } from './views/updates.js';
 import * as Home from './views/home.js';
 import * as Diary from './views/diary.js';
@@ -16,8 +18,10 @@ import * as Grades from './views/grades.js';
 import * as Mail from './views/mail.js';
 import * as Settings from './views/settings.js';
 import * as Login from './views/login.js';
+import * as Subject from './views/subject.js';
+import * as Lock from './views/lock.js';
 
-const VIEWS = { home: Home, diary: Diary, grades: Grades, mail: Mail, settings: Settings };
+const VIEWS = { home: Home, diary: Diary, grades: Grades, mail: Mail, settings: Settings, subject: Subject };
 const NAV = [
   ['home', 'Главная', 'home', '1'],
   ['diary', 'Дневник', 'diary', '2'],
@@ -25,12 +29,16 @@ const NAV = [
   ['mail', 'Письма', 'mail', '4'],
 ];
 
+const NO_LOCK = { on: false, locked: false, length: 0, wait: 0 };
+
 // ---------------- Состояние ----------------
 export const state = {
   route: 'boot', view: 'home',
   snapshot: null, settings: {}, status: { state: 'idle' }, online: navigator.onLine,
   homeworkDone: {}, platform: 'win32', version: '', encryption: true,
   login: { saved: false, paused: false, username: '', available: false },   // автовход, без пароля
+  lock: NO_LOCK,                                          // PIN-код
+  subject: null, subjectBack: 'diary', subjectScroll: 0,   // страница предмета и откуда её открыли
   loginReason: null, gradesProgress: null, refreshing: false,
 };
 const listeners = new Set();
@@ -56,6 +64,7 @@ function applySettings(s) {
     dispatchEvent(new Event('kd:theme'));
   }
   applyWinter(s);
+  applySky(s);
   applyPet(s);
 }
 export async function updateSettings(patch) {
@@ -66,6 +75,7 @@ export async function updateSettings(patch) {
     showUpdate();
     // весь текст рисуется заново, прокрутка остаётся на месте
     if (state.route === 'login') Login.redraw();
+    else if (state.route === 'lock') Lock.redraw();
     else { const top = $('#view') ? $('#view').scrollTop : 0; render(); if ($('#view')) $('#view').scrollTo({ top, behavior: 'instant' }); }
   }
   if ('sidebarCollapsed' in patch) $('#app') && $('#app').classList.toggle('mini', s.sidebarCollapsed);
@@ -110,38 +120,97 @@ function onExpired(reason = 'expired') {
 }
 
 export async function logout() {
-  if (state.snapshot && state.snapshot.demo) await window.kd.exitDemo();
-  else { await window.kd.logout(); setState({ login: { ...state.login, saved: false, paused: false, username: '' } }); }
+  const demo = state.snapshot && state.snapshot.demo;
+  await (demo ? window.kd.exitDemo() : window.kd.logout());
+  signedOut(demo);
+}
+function signedOut(demo) {
+  if (!demo) setState({ login: { ...state.login, saved: false, paused: false, username: '' }, lock: NO_LOCK });
   setState({ route: 'login', loginReason: null, snapshot: null, homeworkDone: {}, status: { state: 'idle' } });
   render();
 }
 
-export async function enterApp(snapshot) {
+export async function enterApp(snapshot, lock) {
+  if (lock) setState({ lock });
+  if (state.lock.locked) { showLock(); return; }
   setState({ route: 'app', snapshot, view: 'home' });
   render();
   syncOnOpen();
 }
 
+// PIN-код: снимок из памяти интерфейса убираем, вернётся он только после верного кода
+let afterUnlock = null;
+function showLock() {
+  closeModal(); hideSync(true);
+  setState({ route: 'lock', snapshot: null, gradesProgress: null, refreshing: false });
+  render();
+}
+function unlocked(r) {
+  setState({ route: 'app', snapshot: r.snapshot, status: r.status, lock: { ...state.lock, locked: false, wait: 0 } });
+  render();
+  if (afterUnlock) { afterUnlock(); afterUnlock = null; }
+}
+async function forgotPin() { await window.kd.forgotPin(); signedOut(); }
+
 export function go(view) {
-  if (!VIEWS[view] || state.route !== 'app') return;
+  if (!VIEWS[view]) return;
+  if (state.route !== 'app') { if (state.route === 'lock') setState({ view }); return; }   // откроется после PIN
   if (state.view === view && currentView) return;
-  setState({ view });
-  renderView();
-  for (const b of document.querySelectorAll('.nav-item')) b.classList.toggle('on', b.dataset.view === view);
+  navigate({ view });
+}
+export function openSubject(subject, from) {
+  if (!subject || state.route !== 'app' || state.view === 'subject') return;
+  navigate({ view: 'subject', subject, subjectBack: state.view, subjectScroll: $('#view').scrollTop }, { from });
+}
+export function closeSubject() {
+  if (state.view !== 'subject') return;
+  const { subject, subjectScroll: top } = state;
+  navigate({ view: state.subjectBack }, { top, to: () => {
+    const e = [...document.querySelectorAll('#view [data-subject], #view [data-open]')].find(x => (x.dataset.subject || x.dataset.open) === subject);
+    return e && (e.closest('.lesson, .g-head') || e);
+  } });
 }
 
-export async function toggleHomework(id, done) {
+// Смена раздела. from/to: карточка, которая раскрывается в страницу предмета или сворачивается обратно.
+let moving = 0;
+function navigate(patch, { from, to, top = 0 } = {}) {
+  setState(patch);
+  const show = () => {
+    if (state.route !== 'app') return;
+    renderView();
+    if (top) $('#view').scrollTo({ top, behavior: 'instant' });
+    const on = state.view === 'subject' ? state.subjectBack : state.view;
+    for (const b of document.querySelectorAll('.nav-item')) b.classList.toggle('on', b.dataset.view === on);
+  };
+  if (!motionOn() || away() || !document.startViewTransition) { show(); return; }
+  const id = ++moving, c = document.documentElement.classList;
+  c.add('vt'); c.toggle('morph', !!(from || to));
+  if (from) from.style.viewTransitionName = 'subject';
+  let end = null;
+  const vt = document.startViewTransition(() => {
+    if (from) from.style.viewTransitionName = '';
+    show();
+    end = to && to();
+    if (end) end.style.viewTransitionName = 'subject';
+  });
+  vt.ready.catch(() => {});
+  vt.finished.catch(() => {}).then(() => { if (end) end.style.viewTransitionName = ''; if (id === moving) c.remove('vt', 'morph'); });
+}
+
+export async function toggleHomework(id, done, cheer = tr('Молодец!')) {
   const map = await window.kd.setHomeworkDone(id, done);
   setState({ homeworkDone: map });
-  if (done) petCheer(tr('Молодец!'));
+  if (done && cheer) petCheer(cheer);
 }
 
 // ---------------- Отрисовка ----------------
 function render() {
   if (currentView && currentView.destroy) currentView.destroy();
   currentView = null;
+  Lock.destroy();
   if (state.route === 'login') { mount(root, ''); Login.render(root, { state, setState, enterApp, updateSettings }); return; }
   Login.destroy && Login.destroy();
+  if (state.route === 'lock') { mount(root, ''); Lock.render(root, { state, unlocked, forgot: forgotPin }); return; }
   renderShell();
   renderView();
 }
@@ -164,6 +233,7 @@ function renderShell() {
         <div class="me">
           <div class="avatar" id="ava"></div>
           <div class="who"><b class="truncate" id="meName"></b><span class="truncate" id="meSub"></span></div>
+          ${state.lock.on ? html`<button class="btn icon sm quiet" id="lockBtn" title="Заблокировать (Ctrl+L)">${icon('lock', 'sm')}</button>` : ''}
           <button class="btn icon sm quiet" id="logout" title="Выйти">${icon('logout', 'sm')}</button>
         </div>
       </aside>
@@ -179,6 +249,7 @@ function renderShell() {
   on(root, 'click', '.nav-item', (_e, b) => go(b.dataset.view));
   $('#collapse').onclick = () => updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed });
   $('#logout').onclick = () => logout();
+  if (state.lock.on) $('#lockBtn').onclick = () => window.kd.lockNow();
   $('#refreshBtn').onclick = () => refresh();
   $('#sync').onclick = () => refresh();
   updateChrome();
@@ -198,7 +269,7 @@ function renderView() {
 }
 
 function ctx() {
-  return { state, setState, refresh, go, toggleHomework, updateSettings, logout, banners };
+  return { state, setState, refresh, go, openSubject, closeSubject, redrawAll: render, toggleHomework, updateSettings, logout, banners };
 }
 
 // Обновление «хрома» (имя, статус, счётчики) без перерисовки страницы
@@ -211,7 +282,7 @@ function updateChrome() {
   $('#meSub').textContent = user ? [user.className, user.school].filter(Boolean).join(' · ') : '';
   const unread = snap && snap.mail ? snap.mail.unread : 0;
   const mc = $('#mailCount'); if (mc) { mc.hidden = !unread; mc.textContent = unread > 99 ? '99+' : String(unread); }
-  const crumb = { home: tr('Главная'), diary: tr('Дневник'), grades: tr('Оценки'), mail: tr('Письма'), settings: tr('Настройки') }[state.view];
+  const crumb = { home: tr('Главная'), diary: tr('Дневник'), grades: tr('Оценки'), mail: tr('Письма'), settings: tr('Настройки'), subject: state.subject }[state.view];
   $('#crumb').textContent = crumb;
 
   const sync = $('#sync'), st = state.status || {};
@@ -255,8 +326,9 @@ window.kd.onStatus(status => {
   if (currentView && currentView.update) currentView.update(ctx(), 'status');
 });
 window.kd.onUpdate(v => showUpdate(v));
+window.kd.onLock(lock => { setState({ lock }); if (state.route === 'app') showLock(); });
 window.kd.onNavigate(view => go(view));   // клик по уведомлению
-window.kd.onExpired(p => { if (state.route === 'app' && !(state.snapshot && state.snapshot.demo)) onExpired((p && p.reason) || 'expired'); });
+window.kd.onExpired(p => { if (state.route === 'lock' || (state.route === 'app' && !(state.snapshot && state.snapshot.demo))) onExpired((p && p.reason) || 'expired'); });
 window.kd.onGradesProgress(p => {
   setState({ gradesProgress: p.done >= p.total ? null : p });
   stepSync(0.6 + 0.38 * p.done / Math.max(1, p.total), tr('Загрузка истории оценок: {0} из {1}', p.done, p.total));
@@ -287,12 +359,14 @@ document.addEventListener('keydown', e => {
   if ((e.key === ' ' || e.key === 'Enter') && e.target.matches('[role=checkbox]')) { e.preventDefault(); e.target.click(); return; }
   if (mod && /^[1-5]$/.test(e.key)) { e.preventDefault(); go(['home', 'diary', 'grades', 'mail', 'settings'][Number(e.key) - 1]); }
   else if (mod && e.key.toLowerCase() === 'r') { e.preventDefault(); refresh(); }
+  else if (mod && e.key.toLowerCase() === 'l' && state.lock.on) { e.preventDefault(); window.kd.lockNow(); }
   else if (mod && e.key === '\\') { e.preventDefault(); updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed }); }
   else if (currentView && currentView.key) currentView.key(e, ctx());
 });
 
 // «Обновлено N мин назад» и смена дня
 setInterval(() => {
+  applySky(state.settings);
   updateChrome();
   if (currentView && currentView.update) currentView.update(ctx(), 'tick');
 }, 30000);
@@ -306,14 +380,15 @@ async function start() {
   setState({
     settings: init.settings, platform: init.platform, version: init.version, encryption: init.encryption,
     snapshot: init.snapshot, status: init.status || { state: 'idle' }, homeworkDone: init.homeworkDone || {},
-    route: init.route === 'app' && init.snapshot ? 'app' : 'login',
-    loginReason: init.reason, login: init.login, autostart: init.autostart || { available: false, on: false },
+    route: init.lock.locked ? 'lock' : init.route === 'app' && init.snapshot ? 'app' : 'login',
+    loginReason: init.reason, login: init.login, lock: init.lock, autostart: init.autostart || { available: false, on: false },
   });
   if (init.view && VIEWS[init.view]) setState({ view: init.view });   // окно открыли щелчком по уведомлению
   render();
   const synced = init.first && state.route === 'app' && !init.offline ? syncOnOpen() : null;
   showUpdate(init.update);
-  if (init.whatsNew) Promise.resolve(synced).then(() => { window.kd.whatsNewSeen(); showWhatsNew(init.whatsNew); });
+  const news = () => { window.kd.whatsNewSeen(); showWhatsNew(init.whatsNew); };
+  if (init.whatsNew) { if (state.route === 'lock') afterUnlock = news; else Promise.resolve(synced).then(news); }
   if (init.route === 'app' && init.offline) toast(tr('Нет связи с e-klase. Показаны сохранённые данные.'), 'err', 4000);
   if (new URLSearchParams(location.search).has('shots')) import('./test-hooks.js').then(m => m.install({ state, setState, render, go, renderView }));
 }

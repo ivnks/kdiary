@@ -3,6 +3,7 @@
 import { state } from '../app.js';
 import { homeworkFor, nextSchoolDay } from '../views/common.js';
 import { t as tr } from './i18n.js';
+import { away } from './away.js';
 import { todayKey, daysBetween, plural } from './format.js';
 
 const W = 92, SPEED = 46;                 // ширина кота в px и скорость шага в px/с
@@ -69,10 +70,13 @@ class Pet {
     this._move = e => this.look(e);
     this._size = () => { this.x = this.clamp(this.x); this.place(); };
     addEventListener('pointermove', this._move, { passive: true }); addEventListener('resize', this._size);
+    // окно не в фокусе: кот садится и ждёт
+    this._away = () => { this.clear(); if (this.mode === 'walking') this.set('sitting'); if (this.motion && !away()) this.later(() => this.next(), 1500); };
+    addEventListener('kd:away', this._away);
   }
   destroy() {
     this.clear(); this.dead = true;
-    removeEventListener('pointermove', this._move); removeEventListener('resize', this._size);
+    removeEventListener('pointermove', this._move); removeEventListener('resize', this._size); removeEventListener('kd:away', this._away);
     this.el.remove();
   }
   setMotion(v) {
@@ -100,7 +104,7 @@ class Pet {
 
   // Что делать дальше
   next() {
-    if (!this.motion) return;
+    if (!this.motion || away()) return;
     const r = Math.random();
     if (isNight() ? r < 0.85 : r < 0.12) { this.set('sleeping'); this.later(() => this.next(), rnd(25000, 60000)); }
     else if (r < 0.5 && this.mode !== 'sitting') { this.set('sitting'); this.later(() => this.next(), rnd(5000, 12000)); }
@@ -116,6 +120,7 @@ class Pet {
     this.set('walking');
     let last = 0;
     const step = t => {
+      if (last && t - last < 22) { this.raf = requestAnimationFrame(step); return; }   // не чаще 45 кадров в секунду
       const dt = last ? Math.min(0.05, (t - last) / 1000) : 0; last = t;
       this.x += this.dir * SPEED * dt; this.place();
       if ((to - this.x) * this.dir <= 0) { this.set('sitting'); this.later(() => this.next(), rnd(5000, 12000)); }

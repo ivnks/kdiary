@@ -172,8 +172,8 @@ class SetupWindow : Window {
     };
     try {
       if (removing) { status.Text = T._("removing"); wave.Target = 0.7; await Task.WhenAll(Task.Run(delegate { Installer.Uninstall(tick); }), Task.Delay(900)); }
-      else if (updating) await Task.Run(delegate { Installer.WaitClosed(step); Installer.Install(false, null, step); });
-      else await Task.Run(delegate { Installer.Install(tick, auto, step); });
+      else if (updating) await Task.Run(delegate { Installer.WaitClosed(step); Installer.Install(false, null, true, step); });
+      else await Task.Run(delegate { Installer.Install(tick, auto, false, step); });
       status.Text = T._(removing ? "removed" : "done"); wave.Target = 1; wave.Calm = true;
       await Task.Delay(1300);
       busy = false; done = true;

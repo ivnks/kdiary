@@ -5,6 +5,7 @@ import { DotMatrix } from '../lib/dotmatrix.js';
 import { toast, seg, placeSegThumbs } from '../lib/ui.js';
 import { t as tr, LANGS, lang } from '../lib/i18n.js';
 import { startParticles } from '../lib/particles.js';
+import { openReport } from './report.js';
 
 let root = null, ctx = null, logo = null, stopParticles = null, phase = 'idle', err = null;
 let autoOpen = false, draft = { u: '', p: '' };   // введённое, пока экран перерисовывается
@@ -75,6 +76,7 @@ function draw() {
           <button class="btn ghost lg lc-demo" id="demo" ${waiting || syncing ? 'disabled' : ''}>${icon('eye', 'sm')}Посмотреть демо</button>
           <p class="lc-demo-note faint">В демо-режиме все данные вымышлены.</p>
           <div class="lc-foot">${icon('shield', 'sm')}<span>При входе через окно e-klase kDiary не видит пароль. Данные загружаются напрямую с e-klase.lv.</span></div>
+          <button class="btn quiet sm lc-report" id="report">${icon('flag', 'sm')}Сообщить о проблеме</button>
         </div>
       </section>
     </div>`);
@@ -96,6 +98,7 @@ function draw() {
   }
   $('#go', root).onclick = doLogin;
   $('#demo', root).onclick = doDemo;
+  $('#report', root).onclick = openReport;
 }
 
 function logoHeight() { return Math.max(48, Math.min(96, Math.round(innerWidth * 0.055))); }
@@ -108,7 +111,7 @@ async function doLogin() {
   if (r.ok) {
     phase = 'syncing'; draw();
     if (r.warning) toast(r.warning, 'err');
-    ctx.enterApp(r.snapshot);
+    ctx.enterApp(r.snapshot, r.lock);
     return;
   }
   phase = 'idle';
@@ -124,7 +127,7 @@ async function doAuto() {
   const r = await window.kd.autoLogin(u, p);
   if (r.login) ctx.setState({ login: r.login });
   if (!root) return;
-  if (r.ok) { if (r.warning) toast(r.warning, 'err'); ctx.enterApp(r.snapshot); return; }
+  if (r.ok) { if (r.warning) toast(r.warning, 'err'); ctx.enterApp(r.snapshot, r.lock); return; }
   phase = 'idle'; draft = { u, p: '' }; err = r.error;
   draw();
 }

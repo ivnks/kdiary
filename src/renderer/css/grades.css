@@ -26,6 +26,7 @@
 .gh-title { grid-area: title; min-width: 0; }
 .gh-title h2 { font: 650 var(--fs-28)/1.15 var(--font-display); letter-spacing: -.02em; margin-top: 8px; }
 .gh-teach { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: var(--fs-12); }
+.gh-open { margin-top: 14px; }
 .gh-avg { grid-area: avg; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-size: var(--fs-11); }
 .dist { grid-area: dist; display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; height: 96px; }
 .dist-col { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; }

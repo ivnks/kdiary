@@ -1,18 +1,24 @@
 /* Главная — бенто-сетка, раскладка зависит от ширины области контента */
 .view { container-type: inline-size; container-name: view; }
-.bento {
-  display: grid; gap: 16px;
-  grid-template-columns: 1fr;
-  grid-template-areas: "hero" "sched" "hw" "tests" "grades" "news";
-}
-.a-hero { grid-area: hero; } .a-sched { grid-area: sched; } .a-hw { grid-area: hw; }
-.a-tests { grid-area: tests; } .a-grades { grid-area: grades; } .a-news { grid-area: news; }
+.bento { display: grid; gap: 16px; grid-template-columns: 1fr; }
 
+/* Места s1–s5 заполняются карточками по порядку (views/homecards.js), data-n: сколько их */
 @container view (min-width: 760px) {
-  .bento { grid-template-columns: 1fr 1fr; grid-template-areas: "hero hero" "sched hw" "sched tests" "grades news"; }
+  .a-hero { grid-area: hero; } .s1 { grid-area: s1; } .s2 { grid-area: s2; } .s3 { grid-area: s3; } .s4 { grid-area: s4; } .s5 { grid-area: s5; }
+  .bento { grid-template-columns: 1fr 1fr; grid-template-areas: "hero hero" "s1 s2" "s1 s3" "s4 s5"; }
+  .bento[data-n="4"] { grid-template-areas: "hero hero" "s1 s2" "s1 s3" "s4 s4"; }
+  .bento[data-n="3"] { grid-template-areas: "hero hero" "s1 s2" "s1 s3"; }
+  .bento[data-n="2"] { grid-template-areas: "hero hero" "s1 s2"; }
+  .bento[data-n="1"] { grid-template-areas: "hero hero" "s1 s1"; }
+  .bento[data-n="0"] { grid-template-areas: "hero hero"; }
 }
 @container view (min-width: 1240px) {
-  .bento { grid-template-columns: 1.15fr 1fr 1fr; grid-template-areas: "hero hero grades" "sched hw tests" "sched news news"; }
+  .bento { grid-template-columns: 1.15fr 1fr 1fr; grid-template-areas: "hero hero s4" "s1 s2 s3" "s1 s5 s5"; }
+  .bento[data-n="4"] { grid-template-areas: "hero hero s4" "s1 s2 s3"; }
+  .bento[data-n="3"] { grid-template-areas: "hero hero hero" "s1 s2 s3"; }
+  .bento[data-n="2"] { grid-template-areas: "hero hero hero" "s1 s2 s2"; }
+  .bento[data-n="1"] { grid-template-areas: "hero hero hero" "s1 s1 s1"; }
+  .bento[data-n="0"] { grid-template-areas: "hero hero hero"; }
 }
 
 /* ---------- Герой ---------- */
@@ -32,7 +38,7 @@
 .now-main { font-size: var(--fs-16); font-weight: 500; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .now-main b { font-weight: 650; }
 .now-sub { color: var(--text-3); font-size: var(--fs-12); margin-top: 4px; }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px var(--red-soft), 0 0 12px var(--red); animation: pulse 1.6s infinite; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px var(--red-soft), 0 0 12px var(--red); animation: pulse 1.6s steps(10) infinite; }
 .day-track { display: flex; gap: 4px; margin-top: 14px; }
 .day-track i { flex: 1; height: 5px; border-radius: 3px; background: rgb(var(--ink) / .08); transition: background .4s; }
 .day-track i.brk { flex: .45; }

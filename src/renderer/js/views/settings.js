@@ -5,6 +5,8 @@ import { seg, placeSegThumbs, toast, hydrate } from '../lib/ui.js';
 import { t as tr, LANGS, lang } from '../lib/i18n.js';
 import { fmtAgo, firstName } from '../lib/format.js';
 import { showWhatsNew } from './updates.js';
+import { openReport } from './report.js';
+import { openPinSetup, openPinRemove } from './pin.js';
 
 let el = null, ctx = null, audio = null;
 
@@ -86,7 +88,13 @@ function loginCard() {
     <div class="lf-fields"><input class="field" id="setUser" type="text" placeholder="Логин e-klase" value="${l.username}" autocomplete="off" spellcheck="false"><input class="field" id="setPass" type="password" placeholder="Пароль" autocomplete="off"><button class="btn accent" data-login-save>Включить</button></div></div></div>`;
 }
 
-const NAV = [['account', 'Аккаунт', 'user'], ['login', 'Автовход', 'lock'], ['lang', 'Язык', 'globe'], ['size', 'Размер текста', 'text'], ['theme', 'Расцветка', 'palette'], ['winter', 'Зима', 'snow'], ['pet', 'Питомец', 'paw'], ['notify', 'Уведомления', 'bell'], ['motion', 'Анимации', 'motion'], ['sound', 'Звук', 'sound'], ['system', 'Программа', 'download'], ['data', 'Данные', 'refresh'], ['privacy', 'Конфиденциальность', 'shield'], ['about', 'О программе', 'info']];
+function pinCard() {
+  return ctx.state.lock.on
+    ? html`<div class="set-row"><div class="grow"><b>PIN-код включён</b><span>kDiary спросит его при запуске, после закрытия окна в трей, после сна и блокировки компьютера. В уведомлениях видно только, что пришло новое, без подробностей.</span></div><button class="btn ghost" data-pin-lock>${icon('lock', 'sm')}Заблокировать</button><button class="btn ghost" data-pin-off>Удалить PIN-код</button></div>`
+    : html`<div class="set-row"><div class="grow"><b>Вход по PIN-коду</b><span>Чтобы на общем компьютере никто не открыл ваш дневник. Если забудете PIN, можно выйти из аккаунта и войти через e-klase заново.</span></div><button class="btn accent" data-pin-on>Настроить</button></div>`;
+}
+
+const NAV = [['account', 'Аккаунт', 'user'], ['login', 'Автовход', 'refresh'], ['pin', 'PIN-код', 'lock'], ['lang', 'Язык', 'globe'], ['size', 'Размер текста', 'text'], ['theme', 'Расцветка', 'palette'], ['winter', 'Зима', 'snow'], ['pet', 'Питомец', 'paw'], ['notify', 'Уведомления', 'bell'], ['motion', 'Анимации', 'motion'], ['sound', 'Звук', 'sound'], ['system', 'Программа', 'download'], ['data', 'Данные', 'refresh'], ['privacy', 'Конфиденциальность', 'shield'], ['about', 'О программе', 'info']];
 
 function draw() {
   if (!el) return;
@@ -100,7 +108,7 @@ function draw() {
     <div class="page-head"><div><h1>Настройки</h1><div class="sub">Внешний вид, данные и аккаунт</div></div></div>
     <div class="settings">
       <nav class="set-nav">
-        ${NAV.filter(n => !(demo && n[0] === 'login')).map(([id, label, ic]) => html`<a class="set-link" data-jump="${id}">${icon(ic, 'sm')}${tr(label)}</a>`)}
+        ${NAV.filter(n => !(demo && ['login', 'pin'].includes(n[0]))).map(([id, label, ic]) => html`<a class="set-link" data-jump="${id}">${icon(ic, 'sm')}${tr(label)}</a>`)}
       </nav>
       <div class="set-main">
         <section class="set-group" id="g-account">
@@ -116,6 +124,10 @@ function draw() {
         ${demo ? '' : html`<section class="set-group" id="g-login">
           <h3 class="eyebrow">Автовход</h3>
           <div class="card set-card rise" style="--i:${i++}" id="loginCard">${loginCard()}</div>
+        </section>
+        <section class="set-group" id="g-pin">
+          <h3 class="eyebrow">PIN-код</h3>
+          <div class="card set-card rise" style="--i:${i++}">${pinCard()}</div>
         </section>`}
 
         <section class="set-group" id="g-lang">
@@ -139,6 +151,7 @@ function draw() {
               <span class="th-prev" style="background:${bg}"><i class="th-side" style="background:${card}"></i><i class="th-line" style="background:${text}"></i><i class="th-card" style="background:${card}"></i><i class="th-dot" style="background:${accent}"></i></span>
               <span class="th-name">${tr(name)}</span>
             </button>`)}</div>
+          <div class="card set-card set-sky rise" style="--i:${i++}"><div class="set-row"><div class="grow"><b>Живой фон</b><span>Небо за карточками: рассвет утром, закат вечером, звёзды ночью. Картинка неподвижна и не нагружает компьютер.</span></div><button class="switch" role="switch" aria-checked="${String(s.sky)}" aria-label="Живой фон" data-key="sky"></button></div></div>
         </section>
 
         ${GROUPS.map(([id, title, items]) => html`
@@ -170,6 +183,8 @@ function draw() {
               ${seg('refresh', [['0', tr('Выкл')], ['10', tr('10 мин')], ['15', tr('15 мин')], ['30', tr('30 мин')], ['60', tr('1 час')]], String(s.refreshMinutes))}</div>
             <div class="set-row"><div class="grow"><b>Последнее обновление</b><span id="setFetched">${fetchedText()}</span></div>
               <button class="btn ghost" data-full>${icon('refresh', 'sm')}Обновить всё</button></div>
+            <div class="set-row"><div class="grow"><b>Сообщить о проблеме</b><span>Покажет короткий отчёт без личных данных. Вы сами решите, отправить его или нет.</span></div>
+              <button class="btn ghost" data-report>${icon('flag', 'sm')}Сообщить</button></div>
             ${demo ? '' : html`<div class="set-row"><div class="grow"><b>Диагностический отчёт</b><span>Сохраняет данные, полученные из e-klase, в локальный файл, чтобы разобраться с ошибкой. Файл никуда не отправляется. Токены входа в него не попадают.</span></div>
               <button class="btn ghost" data-diag>${icon('download', 'sm')}Сохранить</button></div>`}
           </div>
@@ -236,6 +251,16 @@ function draw() {
     ctx.setState({ login: r.login }); mount($('#loginCard', el), loginCard());
     toast('Пароль удалён с этого компьютера', 'ok');
   });
+  const pinChanged = lock => {
+    ctx.setState({ lock });
+    const top = el.scrollTop;
+    ctx.redrawAll();        // кнопка блокировки в боковой панели
+    $('#view').scrollTo({ top, behavior: 'instant' });
+  };
+  on(el, 'click', '[data-pin-on]', () => openPinSetup(pinChanged));
+  on(el, 'click', '[data-pin-off]', () => openPinRemove(pinChanged));
+  on(el, 'click', '[data-pin-lock]', () => window.kd.lockNow());
+  on(el, 'click', '[data-report]', openReport);
   on(el, 'click', '[data-full]', () => ctx.refresh({ full: true }));
   on(el, 'click', '[data-logout]', () => ctx.logout());
   on(el, 'click', '[data-diag]', async () => { const r = await window.kd.exportDiagnostics(); if (r.ok) toast(tr('Отчёт сохранён'), 'ok'); });

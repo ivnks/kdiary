@@ -1,5 +1,7 @@
 // Зимнее оформление: снегопад, сугробы, сосульки, гирлянда, иней, шапки.
 // Всё лежит поверх интерфейса и не перехватывает клики. Картинки рисуются здесь же, без файлов.
+import { away } from './away.js';
+
 const uri = svg => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 const root = document.documentElement;
 
@@ -113,7 +115,7 @@ class Snow {
     this._color = () => { this.color = getComputedStyle(root).getPropertyValue('--snow').trim(); };
     addEventListener('resize', this._size);
     addEventListener('kd:theme', this._color);
-    document.addEventListener('visibilitychange', this._vis);
+    addEventListener('kd:away', this._vis);
     this._color(); this.resize(); this.play();
   }
   setAmount(name) { this.amount = AMOUNT[name] || AMOUNT.normal; this.fill(); }
@@ -129,9 +131,10 @@ class Snow {
     while (this.flakes.length < n) this.flakes.push({ x: Math.random() * this.W, y: Math.random() * this.H, d: this.flakes.length % 3, p: Math.random() * 6.28, k: 0.75 + Math.random() * 0.5 });
     this.flakes.length = n;
   }
-  play() { if (!this.raf && !document.hidden) { this.last = 0; this.raf = requestAnimationFrame(t => this.frame(t)); } }
+  play() { if (!this.raf && !away()) { this.last = 0; this.raf = requestAnimationFrame(t => this.frame(t)); } }
   frame(t) {
-    if (document.hidden) { this.raf = 0; return; }
+    if (away()) { this.raf = 0; return; }
+    if (this.last && t - this.last < 15) { this.raf = requestAnimationFrame(n => this.frame(n)); return; }   // не чаще 60 кадров
     const dt = this.last ? Math.min(0.05, (t - this.last) / 1000) : 0; this.last = t;
     const { x, W, H, amount: A } = this, s = t / 1000;
     const wind = A ? A.wind * (0.7 + 0.5 * Math.sin(s * 0.23) + 0.3 * Math.sin(s * 0.71)) : 0;
@@ -154,7 +157,7 @@ class Snow {
   stop() {
     cancelAnimationFrame(this.raf);
     removeEventListener('resize', this._size); removeEventListener('kd:theme', this._color);
-    document.removeEventListener('visibilitychange', this._vis);
+    removeEventListener('kd:away', this._vis);
     this.x.clearRect(0, 0, this.W, this.H);
   }
 }

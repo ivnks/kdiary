@@ -31,6 +31,7 @@
 .lc-demo { width: 100%; }
 .lc-demo-note { font-size: var(--fs-11); text-align: center; margin-top: 8px; }
 .lc-foot { display: flex; gap: 10px; align-items: flex-start; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--text-3); font-size: var(--fs-11); line-height: 1.5; }
+.lc-report { align-self: flex-start; margin: 14px 0 0 -10px; }
 .lc-foot .i { color: var(--accent-2); margin-top: 1px; }
 .spinner.light { border-color: rgb(255 255 255 / .3); border-top-color: #fff; width: 14px; height: 14px; }
 .lc-lang { position: absolute; top: 60px; right: 32px; }

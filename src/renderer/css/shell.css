@@ -10,7 +10,7 @@
 .sidebar {
   position: relative; display: flex; flex-direction: column; min-width: 0; height: 100vh;
   padding: calc(var(--titlebar) + 4px) 12px 14px; background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 86%, transparent), color-mix(in srgb, var(--bg-2) 90%, transparent));
-  backdrop-filter: blur(24px); box-shadow: inset -1px 0 0 var(--line); z-index: 21;
+  box-shadow: inset -1px 0 0 var(--line); z-index: 21;
 }
 .platform-darwin .sidebar { padding-top: calc(var(--titlebar) + 14px); }
 .brand { position: absolute; top: 0; left: 0; right: 0; height: var(--titlebar); display: flex; align-items: center; gap: 10px; padding: 0 22px; -webkit-app-region: drag; }

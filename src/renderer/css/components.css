@@ -62,7 +62,7 @@ html.no-tilt .card .spot { display: none; }
 .chip.green { color: var(--green); background: var(--green-soft); }
 .chip.outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
 .chip .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.chip.live .dot { animation: pulse 1.6s ease-in-out infinite; }
+.chip.live .dot { animation: pulse 1.6s steps(10) infinite; }
 
 /* ---------- Сегменты ---------- */
 .seg { display: inline-flex; padding: 3px; border-radius: var(--r-sm); background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); position: relative; }

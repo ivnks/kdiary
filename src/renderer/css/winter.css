@@ -20,7 +20,7 @@ html.w-drifts .w-ground { display: block; }
 
 .winter .w-garland { bottom: auto; height: 28px; display: none; }
 html.w-garland .w-garland { display: block; }
-.bulb { animation: bulb 2.8s ease-in-out infinite; }
+.bulb { animation: bulb 2.8s steps(10) infinite; }
 @keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 
 .w-frost { color: var(--frost); }

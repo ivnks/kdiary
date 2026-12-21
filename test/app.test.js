@@ -70,3 +70,51 @@ test('сравнение версий', () => {
   assert.ok(newer('0.3.0', '0.2.9') && newer('0.10.0', '0.9.0') && newer('1.0.0', '0.99.9'));
   assert.ok(!newer('0.3.0', '0.3.0') && !newer('0.2.0', '0.3.0') && !newer(null, '0.3.0') && !newer('1.0.0-evil', '0.3.0'));
 });
+
+test('PIN: проверка, ожидание после пяти ошибок и перезапуск', () => {
+  const { Lock } = require('../src/main/lock');
+  let disk = null;
+  const file = { load: () => disk, save: s => { disk = s; } }, t = 1e12;
+  const a = new Lock(file);
+  assert.ok(!a.set('123') && !a.set('12a4') && !a.set('123456789') && !a.has());
+  assert.ok(a.set('2468') && a.length() === 4 && !JSON.stringify(disk).includes('2468'));
+  for (let i = 0; i < 4; i++) assert.deepEqual(a.check('1111', t), { ok: false, wait: 0 });
+  assert.equal(a.check('1111', t).wait, 30e3);
+  const b = new Lock(file);                            // счётчик пережил перезапуск
+  assert.ok(!b.check('2468', t + 1000).ok);            // пока ждём, даже верный код не подходит
+  assert.equal(b.check('1111', t + 31e3).wait, 60e3);
+  assert.ok(b.check('2468', t + 92e3).ok && disk.fails === 0);
+  b.clear();
+  assert.ok(!new Lock(file).has());
+});
+
+test('отчёт о проблеме не содержит личных данных', () => {
+  const report = require('../src/main/report');
+  report.add('ui', 'Error at C:\\Users\\janis\\AppData\\x.js, user janis.b@skola.lv, https://family.e-klase.lv/api/diary?profile=77&from=1, id 6f1c2d3e-1111-2222-3333-444455556666, token: abc.def, 12345678');
+  report.add('ui', 'x'); report.add('ui', 'x');
+  const s = report.build({ version: '1', os: 'win32', electron: '1', window: '1x1', settings: { lang: 'lv' }, status: 'ok', fetchedAt: null });
+  assert.ok(!/janis|skola|profile=|6f1c2d3e|abc\.def|12345678/.test(s), s);
+  assert.ok(s.includes('family.e-klase.lv/api/diary') && s.includes('(x2)'));
+});
+
+test('страница предмета и рюкзак', async () => {
+  const { subjectData, bagDay } = await import('../src/renderer/js/views/common.js');
+  const now = new Date(2026, 10, 18, 7, 0), today = '2026-11-18', s = demo.buildSnapshot(now);
+  const d = subjectData(s, 'Matemātika', today);
+  assert.ok(d.grades.length && d.topics.length && d.homework.past.length && d.teachers.length === 1);
+  assert.ok(d.next.date > today && d.homework.ahead.every(h => h.date >= today) && d.homework.past.every(h => h.date < today));
+  assert.ok(d.topics[0].date > d.topics.at(-1).date && d.tests.ahead.every(t => t.date >= today));
+  assert.equal(subjectData(s, 'Нет такого', today).avg, null);
+  assert.equal(bagDay(s, now), today);                                  // до первого урока собираем на сегодня
+  assert.equal(bagDay(s, new Date(2026, 10, 18, 18, 0)), '2026-11-19');
+  assert.equal(bagDay(s, new Date(2026, 10, 20, 18, 0)), '2026-11-23');   // в пятницу вечером на понедельник
+});
+
+test('живой фон: солнце над Ригой', async () => {
+  const { sun, skyColors } = await import('../src/renderer/js/lib/sky.js');
+  const at = s => sun(new Date(s));
+  assert.ok(Math.abs(at('2026-06-21T10:25:00Z').alt - 56.5) < 0.5);       // летний полдень
+  assert.ok(Math.abs(at('2026-12-21T07:00:00Z').alt) < 1.5 && at('2026-12-21T07:00:00Z').rising);   // зимний восход около 9:00
+  assert.ok(Math.abs(at('2026-12-21T13:43:00Z').alt) < 1.5 && !at('2026-12-21T13:43:00Z').rising);
+  for (let h = 0; h < 24; h++) for (const c of skyColors(at(`2026-03-20T${String(h).padStart(2, '0')}:00:00Z`)).flat()) assert.ok(c >= 0 && c <= 255);
+});

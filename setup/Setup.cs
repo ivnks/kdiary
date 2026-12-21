@@ -103,13 +103,15 @@ static class Installer {
   }
 
   // autostart == null: оставить как есть (обновление)
-  public static void Install(bool desktop, bool? autostart, Action<string, double> step) {
+  // light: если встроенный браузер в новой версии тот же, скачать и заменить только код программы
+  public static void Install(bool desktop, bool? autostart, bool light, Action<string, double> step) {
     if (Running()) throw new UserError(T._("erun"));
     step(T._("check"), 0.02);
     string zip = Path.Combine(Path.GetTempPath(), "kdiary-" + Guid.NewGuid().ToString("N") + ".zip");
     try {
-      string version = Download(zip, step);
-      Unpack(zip, step);
+      string json = Manifest(), version = Field(json, "version");
+      if (light && SameRuntime(json)) { Download(json, "app_", zip, step); Swap(zip, step); }
+      else { Download(json, "", zip, step); Unpack(zip, step); }
       step(T._("links"), 0.98);
       Link.Create(MenuLink, Exe, Dir, AppId);
       if (desktop) Link.Create(DeskLink, Exe, Dir, AppId);
@@ -123,19 +125,28 @@ static class Installer {
     } finally { try { File.Delete(zip); } catch { } }
   }
 
-  static string Download(string zip, Action<string, double> step) {
+  static string Manifest() {
+    try { using (var r = Open(Config.Base + "latest.json")) using (var sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd(); }
+    catch (WebException) { throw new UserError(T._("enet")); }
+  }
+  // runtime.txt кладёт сборка: отпечаток всего, кроме кода программы
+  static bool SameRuntime(string json) {
+    string file = Path.Combine(Dir, "runtime.txt");
+    var m = Regex.Match(json, "\"runtime\"\\s*:\\s*\"([0-9a-f]{16,})\"");
+    return m.Success && json.Contains("\"app_file\"") && File.Exists(Exe) && File.Exists(file) && File.ReadAllText(file).Trim() == m.Groups[1].Value;
+  }
+
+  static void Download(string json, string kind, string zip, Action<string, double> step) {
     try {
-      string json;
-      using (var r = Open(Config.Base + "latest.json")) using (var sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) json = sr.ReadToEnd();
-      string version = Field(json, "version"), hash = Field(json, "sha256"), name = Field(json, "file");
-      long size = long.Parse(Field(json, "size"), CultureInfo.InvariantCulture);
+      string hash = Field(json, kind + "sha256"), name = Field(json, kind + "file");
+      long size = long.Parse(Field(json, kind + "size"), CultureInfo.InvariantCulture);
       if (!Regex.IsMatch(name, @"^[\w.-]+$")) throw new WebException("bad name");
       using (var sha = SHA256.Create()) {
         using (var r = Open(Config.Base + name)) using (var src = r.GetResponseStream()) using (var dst = File.Create(zip)) {
           var buf = new byte[1 << 16]; long got = 0; int n; const double mb = 1048576.0;
           while (got <= size && (n = src.Read(buf, 0, buf.Length)) > 0) {
             got += n; sha.TransformBlock(buf, 0, n, null, 0); dst.Write(buf, 0, n);
-            step(T._("load", Math.Round(got / mb), Math.Round(size / mb)), 0.03 + 0.77 * Math.Min(1, (double)got / size));
+            step(T._("load", Mb(got / mb, size), Mb(size / mb, size)), 0.03 + 0.77 * Math.Min(1, (double)got / size));
           }
           if (got < size) throw new WebException("incomplete");
         }
@@ -143,15 +154,15 @@ static class Installer {
         sha.TransformFinalBlock(new byte[0], 0, 0);
         if (!string.Equals(BitConverter.ToString(sha.Hash).Replace("-", ""), hash, StringComparison.OrdinalIgnoreCase)) throw new UserError(T._("ehash"));
       }
-      return version;
     }
     catch (WebException) { throw new UserError(T._("enet")); }
     catch (IOException e) { if (e.InnerException is System.Net.Sockets.SocketException) throw new UserError(T._("enet")); throw; }
   }
 
-  // Новая версия распаковывается рядом и только потом встаёт на место старой
-  static void Unpack(string zip, Action<string, double> step) {
-    string fresh = Dir + ".new", old = Dir + ".old", root = Path.GetFullPath(fresh) + Path.DirectorySeparatorChar;
+  static string Mb(double v, long size) { return v.ToString(size < 20 << 20 ? "0.0" : "0", CultureInfo.CurrentUICulture); }
+
+  static string Extract(string zip, Action<string, double> step) {
+    string fresh = Dir + ".new", root = Path.GetFullPath(fresh) + Path.DirectorySeparatorChar;
     Drop(".new"); Directory.CreateDirectory(fresh);
     using (var z = ZipFile.OpenRead(zip)) {
       int i = 0, total = z.Entries.Count;
@@ -163,6 +174,28 @@ static class Installer {
         step(T._("unpack"), 0.82 + 0.15 * ++i / total);
       }
     }
+    return fresh;
+  }
+
+  // Замена отдельных файлов. Прежние лежат рядом (.bak), пока не заменены все: при сбое вернутся.
+  static void Swap(string zip, Action<string, double> step) {
+    string fresh = Extract(zip, step);
+    if (!File.Exists(Path.Combine(fresh, "resources", "app.asar"))) throw new UserError(T._("ehash"));
+    var done = new List<string>();
+    try {
+      foreach (var f in Directory.GetFiles(fresh, "*", SearchOption.AllDirectories)) {
+        string to = Dir + f.Substring(fresh.Length);
+        if (!File.Exists(to)) throw new UserError(T._("ehash"));
+        File.Replace(f, to, to + ".bak"); done.Add(to);
+      }
+    } catch { foreach (var f in done) File.Replace(f + ".bak", f, null); throw; }
+    foreach (var f in done) try { File.Delete(f + ".bak"); } catch { }
+    try { Drop(".new"); } catch { }
+  }
+
+  // Новая версия распаковывается рядом и только потом встаёт на место старой
+  static void Unpack(string zip, Action<string, double> step) {
+    string fresh = Extract(zip, step), old = Dir + ".old";
     if (!File.Exists(Path.Combine(fresh, "kDiary.exe"))) throw new UserError(T._("ehash"));
     // В архиве лежит загрузчик той же версии, что и программа. Копируем себя, только если его нет.
     string helper = Path.Combine(fresh, "Uninstall.exe");

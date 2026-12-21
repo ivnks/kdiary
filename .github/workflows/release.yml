@@ -25,7 +25,7 @@ jobs:
       - run: npm run dist:setup
       - name: Контрольные суммы
         shell: bash
-        run: cd dist/setup && sha256sum kDiary-Setup.exe kDiary-win-x64.zip latest.json | tee SHA256SUMS.txt
+        run: cd dist/setup && sha256sum kDiary-Setup.exe kDiary-win-x64.zip kDiary-app.zip latest.json | tee SHA256SUMS.txt
       # Свидетельство GitHub: файлы собраны здесь и из этого коммита
       - uses: actions/attest-build-provenance@v2
         with:

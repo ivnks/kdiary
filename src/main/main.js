@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, protocol, net, shell, Menu, powerMonitor, session, screen, Notification, Tray, nativeImage, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { pathToFileURL } = require('url');
 
 app.setName('kDiary');
@@ -12,6 +13,8 @@ const { AutoLogin } = require('./eklase/autologin');
 const demo = require('./demo');
 const notify = require('./notify');
 const updater = require('./updater');
+const report = require('./report');
+const { Lock } = require('./lock');
 const { t, setLang } = require('./i18n');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -78,7 +81,9 @@ function registerProtocol() {
 const isAppUrl = u => typeof u === 'string' && u.startsWith(ORIGIN + '/');
 const SAFE_EXTERNAL = /^https:\/\/[^/]+/i;
 
+process.on('uncaughtExceptionMonitor', e => report.add('main', e && e.stack && e.stack.split('\n').slice(0, 2).join(' ')));
 app.on('web-contents-created', (_e, wc) => {
+  wc.on('console-message', e => { if (e.level === 'error' && String(e.sourceId || '').startsWith('app://')) report.add('ui', `${e.message} (${String(e.sourceId).split('/').pop()}:${e.lineNumber})`); });
   // Окна интерфейса (app://) никуда не переходят и не открывают новых окон.
   // Окна e-klase настраиваются отдельно в eklase/session.js.
   wc.on('will-attach-webview', e => e.preventDefault());
@@ -99,8 +104,22 @@ function validSender(e) {
 function handle(channel, fn) {
   ipcMain.handle(channel, async (e, ...args) => {
     if (!validSender(e)) throw new Error('Forbidden');
+    if (isLocked() && !WHEN_LOCKED.has(channel)) return { ok: false, locked: true, error: 'Введите PIN-код' };
     return fn(e, ...args);
   });
+}
+
+// ---------------- PIN-код ----------------
+// Пока программа заблокирована, главный процесс не отдаёт интерфейсу данные дневника.
+const pin = new Lock({ load: store.loadPin, save: store.savePin });
+const WHEN_LOCKED = new Set(['app:init', 'lock:unlock', 'lock:forgot', 'settings:set', 'whatsnew:seen', 'update:install', 'report:info', 'text:copy', 'external:open']);
+let pinLocked = false;
+const isLocked = () => pinLocked && mode === 'eklase';
+const lockInfo = () => ({ on: pin.has(), locked: isLocked(), length: pin.length(), wait: pin.wait() });
+function lockNow() {
+  if (!pin.has() || pinLocked) return;
+  pinLocked = true;
+  if (isLocked()) send('lock', lockInfo());
 }
 
 // ---------------- Окна ----------------
@@ -209,7 +228,10 @@ function createMain() {
     if (!IS_MAC) app.quit();
   });
   mainWin.on('focus', () => maybeRefresh('focus'));
-  mainWin.on('hide', () => { clearTimeout(unloadTimer); unloadTimer = setTimeout(unloadMain, UNLOAD_MS); });
+  mainWin.on('hide', () => {
+    lockNow();
+    clearTimeout(unloadTimer); unloadTimer = setTimeout(unloadMain, UNLOAD_MS);
+  });
   mainWin.on('show', () => clearTimeout(unloadTimer));
 }
 
@@ -256,7 +278,7 @@ function checkNews(snap) {
   if (r.changed) store.setNotified(r.state);
   const s = store.getSettings();
   // выключенные виды отмечаем как известные, чтобы после включения не пришло всё сразу
-  if (s.notify) for (const i of notify.group(r.items.filter(x => s[NOTIFY_KEYS[x.type]]))) showNotification(i);
+  if (s.notify) for (const i of (pin.has() ? notify.plain : notify.group)(r.items.filter(x => s[NOTIFY_KEYS[x.type]]))) showNotification(i);
 }
 
 function validBounds(b) {
@@ -274,14 +296,15 @@ function sendSplash(channel, payload) {
 }
 
 // ---------------- Данные ----------------
-function currentSnapshot() {
+const currentSnapshot = () => (isLocked() ? null : snapshotNow());   // для интерфейса
+function snapshotNow() {
   if (mode === 'demo') return demoSnapshot;
   if (mode === 'eklase' && client.hasData()) return client.snapshot();
   return null;
 }
-function pushData() { const snap = currentSnapshot(); send('data:update', snap); checkNews(snap); }
+function pushData() { const snap = snapshotNow(); if (!isLocked()) send('data:update', snap); checkNews(snap); }
 
-client.on('status', st => { lastStatus = st; send('sync:status', st); sendSplash('boot:status', st.message); if (st.state === 'expired') onExpired(); if (st.state === 'ok') expiredNotified = false; });
+client.on('status', st => { lastStatus = st; if (st.state === 'error') report.add('sync', st.message); send('sync:status', st); sendSplash('boot:status', st.message); if (st.state === 'expired') onExpired(); if (st.state === 'ok') expiredNotified = false; });
 client.on('data', () => { if (mode === 'eklase') pushData(); });
 client.on('grades-progress', p => send('grades:progress', p));
 
@@ -366,10 +389,33 @@ function registerIpc() {
       reason: r.reason || endReason, offline: !!r.offline, error: r.error || null,
       snapshot: currentSnapshot(), status: lastStatus, settings: store.getSettings(),
       homeworkDone: store.getHomeworkDone(),
-      platform: process.platform, version: app.getVersion(), encryption: store.canEncrypt(), login: loginInfo(),
+      platform: process.platform, version: app.getVersion(), encryption: store.canEncrypt(), login: loginInfo(), lock: lockInfo(),
       update: updater.available(), whatsNew, autostart: { available: canAutostart(), on: autostartOn() },
     };
   });
+  handle('lock:unlock', (_e, code) => {
+    const r = pin.check(code);
+    if (r.ok) pinLocked = false;
+    return r.ok ? { ok: true, snapshot: currentSnapshot(), status: lastStatus } : r;
+  });
+  handle('lock:now', () => { lockNow(); return { ok: true }; });
+  handle('lock:set', (_e, code, current) => {
+    if (pin.has()) { const r = pin.check(current); if (!r.ok) return r; }
+    return { ok: pin.set(code), lock: lockInfo() };
+  });
+  handle('lock:clear', (_e, current) => {
+    const r = pin.check(current);
+    if (r.ok) { pin.clear(); pinLocked = false; }
+    return { ...r, lock: lockInfo() };
+  });
+  handle('lock:forgot', async () => { await logout(); return { ok: true }; });
+
+  handle('report:info', () => report.build({
+    version: app.getVersion(), os: `${process.platform} ${os.release()}`, electron: process.versions.electron,
+    window: mainWin ? `${mainWin.getSize().join('x')}, scale ${screen.getDisplayMatching(mainWin.getBounds()).scaleFactor}` : '-',
+    settings: store.getSettings(), status: lastStatus.state, fetchedAt: mode === 'eklase' ? client.raw.fetchedAt : null,
+  }));
+  handle('text:copy', (_e, text) => { clipboard.writeText(String(text).slice(0, 20000)); return { ok: true }; });
   handle('whatsnew:seen', () => { whatsNew = null; store.setSeenVersion(app.getVersion()); });
   handle('update:install', async () => {
     const started = await updater.install(store.getSettings().lang);
@@ -417,9 +463,9 @@ function registerIpc() {
     try {
       await client.sync();
       scheduleRefresh();
-      return { ok: true, snapshot: currentSnapshot() };
+      return { ok: true, snapshot: currentSnapshot(), lock: lockInfo() };
     } catch (e) {
-      if (client.hasData()) return { ok: true, snapshot: currentSnapshot(), warning: e.message };
+      if (client.hasData()) return { ok: true, snapshot: currentSnapshot(), lock: lockInfo(), warning: e.message };
       mode = 'none';
       if (before.fetchedAt) { client.raw = before; client._save(); }
       return { ok: false, error: e.message, code: e.code };
@@ -438,9 +484,9 @@ function registerIpc() {
     try {
       await client.sync();
       scheduleRefresh();
-      return { ok: true, snapshot: currentSnapshot(), login: loginInfo() };
+      return { ok: true, snapshot: currentSnapshot(), lock: lockInfo(), login: loginInfo() };
     } catch (e) {
-      if (client.hasData()) return { ok: true, snapshot: currentSnapshot(), warning: e.message, login: loginInfo() };
+      if (client.hasData()) return { ok: true, snapshot: currentSnapshot(), lock: lockInfo(), warning: e.message, login: loginInfo() };
       mode = 'none';
       const rejected = loginInfo().paused || e.code === 'SESSION_EXPIRED';
       store.clearLogin();          // непроверенный пароль не храним
@@ -457,7 +503,9 @@ function registerIpc() {
   });
   handle('login:forget', () => { store.clearLogin(); return { ok: true, login: loginInfo() }; });
 
-  handle('auth:logout', async () => {
+  // «Выйти» и «Забыли PIN»: данные этого аккаунта и PIN-код удаляются
+  const logout = async () => {
+    pin.clear(); pinLocked = false;
     store.clearLogin();
     mode = 'none'; demoSnapshot = null;
     clearInterval(refreshTimer);
@@ -467,7 +515,8 @@ function registerIpc() {
     store.setNotified(null);
     await eSession.logout();
     return { ok: true };
-  });
+  };
+  handle('auth:logout', logout);
 
   handle('demo:enter', () => {
     mode = 'demo';
@@ -583,11 +632,13 @@ app.whenReady().then(() => {
   registerIpc();
   setupMenu();
   updateTray();
+  pinLocked = pin.has();
+  for (const ev of ['lock-screen', 'suspend']) powerMonitor.on(ev, lockNow);
   // С автозапуском заставка не нужна: программа тихо ждёт в трее
   if (AUTOSTART && tray) boot(); else createSplash();
   if (!SHOTS) updater.start(() => store.getSettings().updates, v => send('update:available', v));
   // напоминание о контрольной зависит от времени, а не только от новых данных
-  setInterval(() => { if (mode === 'eklase') checkNews(currentSnapshot()); }, 10 * 60e3);
+  setInterval(() => { if (mode === 'eklase') checkNews(snapshotNow()); }, 10 * 60e3);
   if (!SHOTS) boot().then(() => scheduleRefresh());
   else runShots().catch(e => { console.error('[shots]', e); app.quit(); });
 

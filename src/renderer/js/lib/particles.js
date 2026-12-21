@@ -1,5 +1,7 @@
 // Плавающие точки (заставка и экран входа). Останавливаются, когда окно скрыто
 // или анимации выключены.
+import { away } from './away.js';
+
 export function startParticles(canvas, { count = 48, enabled = () => true } = {}) {
   let c = canvas, x = c.getContext('2d'), W = 0, H = 0, raf = 0, dead = false;
   const color = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim();
@@ -21,17 +23,17 @@ export function startParticles(canvas, { count = 48, enabled = () => true } = {}
       x.fillStyle = `rgb(${color} / ${0.18 + 0.2 * Math.sin(t / 800 + p.p)})`;
       x.beginPath(); x.arc(p.x, p.y, p.r, 0, 6.283); x.fill();
     }
-    raf = enabled() && !document.hidden ? requestAnimationFrame(loop) : 0;
+    raf = enabled() && !away() ? requestAnimationFrame(loop) : 0;
   };
-  const kick = () => { if (!raf && !dead && enabled() && !document.hidden) raf = requestAnimationFrame(loop); };
+  const kick = () => { if (!raf && !dead && enabled() && !away()) raf = requestAnimationFrame(loop); };
   const onVis = () => kick();
   addEventListener('resize', rs);
-  document.addEventListener('visibilitychange', onVis);
+  addEventListener('kd:away', onVis);
   if (enabled()) raf = requestAnimationFrame(loop);
   else { // статичный кадр без движения
     for (const p of P) { x.fillStyle = `rgb(${color} / .22)`; x.beginPath(); x.arc(p.x, p.y, p.r, 0, 6.283); x.fill(); }
   }
-  const stop = () => { dead = true; cancelAnimationFrame(raf); removeEventListener('resize', rs); document.removeEventListener('visibilitychange', onVis); };
+  const stop = () => { dead = true; cancelAnimationFrame(raf); removeEventListener('resize', rs); removeEventListener('kd:away', onVis); };
   stop.retarget = nc => { c = nc; x = c.getContext('2d'); rs(); kick(); };
   return stop;
 }

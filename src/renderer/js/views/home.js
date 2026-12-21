@@ -4,6 +4,8 @@ import { icon } from '../lib/icons.js';
 import { DotMatrix } from '../lib/dotmatrix.js';
 import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows, toggleRow } from '../lib/ui.js';
 import { sanitize } from '../lib/sanitize.js';
+import { subjectIcon } from '../lib/subjects.js';
+import { parseCards, openHomeCards } from './homecards.js';
 import { todayKey, parseKey, tr, WEEKDAYS, WEEKDAYS_SHORT, MONTHS_SHORT, cap, relDay, daysBetween, greeting, firstName, fmtAgo, average, fmtAvg, plural, pad, dayKey, addDays } from '../lib/format.js';
 import { dm, withYear, low } from '../lib/i18n.js';
 import { hasLessons, nextSchoolDay, lessonTime, dayProgress, homeworkFor, schoolLessons } from './common.js';
@@ -69,10 +71,23 @@ function draw() {
 
   const hwDay = next;   // ДЗ к ближайшему учебному дню после сегодняшнего
   const loading = !snap.fetchedAt;
+  const shown = parseCards(ctx.state.settings.homeCards).filter(c => c.on).map(c => c.id);
+  const cards = {
+    sched: () => [html`<span class="eyebrow">Расписание</span><span class="grow"></span>${seg('day', tabs, tab)}`,
+      html`<div class="card-body" id="sched">${loading ? skeletonRows(6, 46) : schedule(days[tab], snap.bells, tab)}</div>`],
+    hw: () => [html`<span class="eyebrow">Домашнее задание${hwDay ? (daysBetween(today, hwDay) === 1 ? tr(' на завтра') : tr(' на {0}', low(dayLabel(hwDay)))) : ''}</span><span class="grow"></span><span class="chip" id="hwCount"></span>`,
+      html`<div class="card-body" id="hw">${loading ? skeletonRows(3, 52) : homework(days[hwDay], hwDay)}</div>`],
+    tests: () => [html`<span class="eyebrow">Контрольные</span><span class="grow"></span>${(snap.tests || []).length ? html`<span class="chip">${snap.tests.length}</span>` : ''}`,
+      html`<div class="card-body">${loading ? skeletonRows(3, 48) : tests(snap.tests || [])}</div>`],
+    grades: () => [html`<span class="eyebrow">Последние оценки</span><span class="grow"></span><button class="btn quiet sm" data-go="grades">Все ${icon('right', 'sm')}</button>`,
+      html`<div class="card-body">${loading ? skeletonRows(2, 56) : recentGrades(snap.grades || [])}</div>`],
+    news: () => [html`<span class="eyebrow">Новости школы</span>`,
+      html`<div class="card-body news">${loading ? skeletonRows(2, 40) : news(snap.news || [])}</div>`],
+  };
 
   mount(el, html`
     <div class="banners">${ctx.banners()}</div>
-    <div class="bento">
+    <div class="bento" data-n="${shown.length}">
       <section class="card hero hoverable a-hero rise" style="--i:0">
         <div class="spot"></div>
         <div class="hero-main">
@@ -84,39 +99,11 @@ function draw() {
         </div>
         <div class="hero-clock">
           <div class="clock-wrap"><canvas id="clock"></canvas><canvas id="secs"></canvas></div>
-          <div class="clock-meta"><span class="chip">${icon('calendar', 'sm')}<span id="weekNo"></span></span>${snap.fetchedAt ? html`<span class="faint">обновлено <span id="ago">${fmtAgo(snap.fetchedAt)}</span></span>` : ''}</div>
+          <div class="clock-meta"><button class="btn icon sm quiet" data-cards title="Настроить главную">${icon('settings', 'sm')}</button><span class="chip">${icon('calendar', 'sm')}<span id="weekNo"></span></span>${snap.fetchedAt ? html`<span class="faint">обновлено <span id="ago">${fmtAgo(snap.fetchedAt)}</span></span>` : ''}</div>
         </div>
       </section>
 
-      <section class="card hoverable a-sched rise" style="--i:1">
-        <div class="spot"></div>
-        <div class="card-head"><span class="eyebrow">Расписание</span><span class="grow"></span>${seg('day', tabs, tab)}</div>
-        <div class="card-body" id="sched">${loading ? skeletonRows(6, 46) : schedule(days[tab], snap.bells, tab)}</div>
-      </section>
-
-      <section class="card hoverable a-hw rise" style="--i:2">
-        <div class="spot"></div>
-        <div class="card-head"><span class="eyebrow">Домашнее задание${hwDay ? (daysBetween(today, hwDay) === 1 ? tr(' на завтра') : tr(' на {0}', low(dayLabel(hwDay)))) : ''}</span><span class="grow"></span><span class="chip" id="hwCount"></span></div>
-        <div class="card-body" id="hw">${loading ? skeletonRows(3, 52) : homework(days[hwDay], hwDay)}</div>
-      </section>
-
-      <section class="card hoverable a-tests rise" style="--i:3">
-        <div class="spot"></div>
-        <div class="card-head"><span class="eyebrow">Контрольные</span><span class="grow"></span>${(snap.tests || []).length ? html`<span class="chip">${snap.tests.length}</span>` : ''}</div>
-        <div class="card-body">${loading ? skeletonRows(3, 48) : tests(snap.tests || [])}</div>
-      </section>
-
-      <section class="card hoverable a-grades rise" style="--i:4">
-        <div class="spot"></div>
-        <div class="card-head"><span class="eyebrow">Последние оценки</span><span class="grow"></span><button class="btn quiet sm" data-go="grades">Все ${icon('right', 'sm')}</button></div>
-        <div class="card-body">${loading ? skeletonRows(2, 56) : recentGrades(snap.grades || [])}</div>
-      </section>
-
-      <section class="card hoverable a-news rise" style="--i:5">
-        <div class="spot"></div>
-        <div class="card-head"><span class="eyebrow">Новости школы</span></div>
-        <div class="card-body news">${loading ? skeletonRows(2, 40) : news(snap.news || [])}</div>
-      </section>
+      ${shown.map((id, i) => { const [head, body] = cards[id](); return html`<section class="card hoverable s${i + 1} rise" style="--i:${i + 1}"><div class="spot"></div><div class="card-head">${head}</div>${body}</section>`; })}
     </div>`);
 
   hydrate(el);
@@ -132,6 +119,8 @@ function draw() {
     ctx.toggleHomework(row.dataset.hw, done).then(updateHwCount);
     updateHwCount();
   });
+  on(el, 'click', '[data-cards]', () => openHomeCards(ctx.state.settings, async homeCards => { await ctx.updateSettings({ homeCards }); draw(); }));
+  on(el, 'click', '[data-subject]', (_e, r) => ctx.openSubject(r.dataset.subject, r));
   on(el, 'click', '[data-go]', (_e, b) => ctx.go(b.dataset.go));
   on(el, 'click', '[data-news]', (e, b) => { if (b.classList.contains('open') && e.target.closest('.news-body')) return; const k = b.dataset.news; b.classList.toggle('open'); if (!openNews.delete(k)) openNews.add(k); });
   on(el, 'click', '.rich a[data-href]', (e, a) => { e.stopPropagation(); window.kd.openExternal(a.dataset.href); });
@@ -230,8 +219,8 @@ function schedule(day, bells, k) {
     if (l.isBreak) return html`<li class="tl-break rise" style="--i:${i}"><span>${l.subject.toLowerCase()}</span></li>`;
     const t = lessonTime(bells, l);
     const cur = p && p.current && p.current.lesson === l;
-    return html`<li class="tl-item rise ${cur ? 'cur' : ''} ${l.change ? 'changed' : ''}" style="--i:${i}">
-      <div class="tl-num mono">${l.number != null ? l.number : '·'}</div>
+    return html`<li class="tl-item rise ${cur ? 'cur' : ''} ${l.change ? 'changed' : ''}" style="--i:${i}" data-subject="${l.subject}">
+      <div class="tl-num mono">${l.number != null ? l.number : '·'}</div>${subjectIcon(l.subject)}
       <div class="tl-main">
         <div class="tl-subj truncate">${l.subject}${l.isTest ? html` <span class="chip amber">${icon('test', 'sm')}к/р</span>` : ''}</div>
         <div class="tl-meta">${t ? html`<span class="mono">${t.start}–${t.end}</span>` : ''}${l.teachers.length ? html`<span class="truncate">${l.teachers[0]}</span>` : ''}</div>
@@ -282,7 +271,7 @@ function tests(list) {
   if (!upcoming.length) return empty({ picto: 'star', title: tr('Контрольных не запланировано'), text: tr('В дневнике и графике e-klase нет предстоящих проверочных работ.') });
   return html`<div class="test-list">${upcoming.map((t, i) => {
     const d = parseKey(t.date), n = daysBetween(todayKey(), t.date);
-    return html`<div class="test-item rise" style="--i:${i}">
+    return html`<div class="test-item rise" style="--i:${i}" data-subject="${t.subject}">
       <div class="date-tile ${n <= 2 ? 'soon' : ''}"><b class="num">${d.getDate()}</b><span>${MONTHS_SHORT[d.getMonth()]}</span></div>
       <div class="test-body"><div class="test-subj truncate">${t.subject}</div>${t.title ? html`<div class="test-title truncate" title="${t.title}">${t.title}</div>` : ''}</div>
       <span class="chip ${n <= 2 ? 'amber' : ''}">${relDay(t.date)}</span>
