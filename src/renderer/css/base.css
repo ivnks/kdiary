@@ -58,10 +58,10 @@ img, svg { display: block; }
 html.no-glow .backdrop .glow, html.has-sky .backdrop .glow { display: none; }
 
 /* «Живой фон» (js/lib/sky.js): неподвижная картинка, меняется раз в несколько минут */
-.sky { position: absolute; inset: 0; opacity: .34; mask-image: linear-gradient(#000 40%, transparent 92%); }
-.sky i { position: absolute; inset: 0; opacity: var(--dark, 0); }
-:root[data-theme="warm"] .sky { opacity: calc(.42 - .3 * var(--dark, 0)); }
-:root[data-theme="warm"] .sky i { display: none; }
+.sky { position: absolute; inset: 0; opacity: calc(.34 + .3 * var(--dark, 0)); mask-image: linear-gradient(#000 40%, transparent 92%); }
+.sky i { position: absolute; inset: 0; opacity: var(--dark, 0); background: #fff; mask-image: var(--stars); }
+:root[data-theme="warm"] .sky { opacity: .4; }
+:root[data-theme="warm"] .sky i { background: var(--accent-strong); }
 body:has(.login) .sky { display: none; }
 html.has-sky :is(.page-head .sub, .crumb) { color: var(--text-2); }
 

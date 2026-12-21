@@ -1,7 +1,7 @@
 // Настройки kDiary (сохраняются в userData/settings.json и переживают перезапуск)
 import { html, mount, $, $$, on } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { seg, placeSegThumbs, toast, hydrate } from '../lib/ui.js';
+import { seg, pickSeg, placeSegThumbs, toast, hydrate } from '../lib/ui.js';
 import { t as tr, LANGS, lang } from '../lib/i18n.js';
 import { fmtAgo, firstName } from '../lib/format.js';
 import { showWhatsNew } from './updates.js';
@@ -56,7 +56,7 @@ const GROUPS = [
     ['hat', 'Новогодняя шапка', 'На логотипе и на вашем аватаре.', ['winter']],
   ]],
   ['pet', 'Питомец', [
-    ['pet', 'Кот внизу окна', 'Гуляет, ночью спит, следит за курсором. Его можно погладить, а ещё он радуется сделанным заданиям.', []],
+    ['pet', 'Кот', 'Гуляет внизу окна, лазает по стенам, сидит на кнопках и карточках, ночью спит. Его можно погладить, а ещё он радуется сделанным заданиям.', []],
   ]],
   ['notify', 'Уведомления', [
     ['notify', 'Системные уведомления', 'Приходят после автообновления, поэтому оно должно быть включено.', []],
@@ -151,7 +151,7 @@ function draw() {
               <span class="th-prev" style="background:${bg}"><i class="th-side" style="background:${card}"></i><i class="th-line" style="background:${text}"></i><i class="th-card" style="background:${card}"></i><i class="th-dot" style="background:${accent}"></i></span>
               <span class="th-name">${tr(name)}</span>
             </button>`)}</div>
-          <div class="card set-card set-sky rise" style="--i:${i++}"><div class="set-row"><div class="grow"><b>Живой фон</b><span>Небо за карточками: рассвет утром, закат вечером, звёзды ночью. Картинка неподвижна и не нагружает компьютер.</span></div><button class="switch" role="switch" aria-checked="${String(s.sky)}" aria-label="Живой фон" data-key="sky"></button></div></div>
+          <div class="card set-card set-sky rise" style="--i:${i++}"><div class="set-row"><div class="grow"><b>Живой фон</b><span>Небо за карточками: рассвет утром, закат вечером, звёзды ночью. Оттенки подстраиваются под расцветку. Картинка неподвижна и не нагружает компьютер.</span></div><button class="switch" role="switch" aria-checked="${String(s.sky)}" aria-label="Живой фон" data-key="sky"></button></div></div>
         </section>
 
         ${GROUPS.map(([id, title, items]) => html`
@@ -183,7 +183,7 @@ function draw() {
               ${seg('refresh', [['0', tr('Выкл')], ['10', tr('10 мин')], ['15', tr('15 мин')], ['30', tr('30 мин')], ['60', tr('1 час')]], String(s.refreshMinutes))}</div>
             <div class="set-row"><div class="grow"><b>Последнее обновление</b><span id="setFetched">${fetchedText()}</span></div>
               <button class="btn ghost" data-full>${icon('refresh', 'sm')}Обновить всё</button></div>
-            <div class="set-row"><div class="grow"><b>Сообщить о проблеме</b><span>Покажет короткий отчёт без личных данных. Вы сами решите, отправить его или нет.</span></div>
+            <div class="set-row"><div class="grow"><b>Сообщить о проблеме</b><span>Напишите, что случилось. К сообщению добавится короткий отчёт без личных данных, вы увидите его целиком.</span></div>
               <button class="btn ghost" data-report>${icon('flag', 'sm')}Сообщить</button></div>
             ${demo ? '' : html`<div class="set-row"><div class="grow"><b>Диагностический отчёт</b><span>Сохраняет данные, полученные из e-klase, в локальный файл, чтобы разобраться с ошибкой. Файл никуда не отправляется. Токены входа в него не попадают.</span></div>
               <button class="btn ghost" data-diag>${icon('download', 'sm')}Сохранить</button></div>`}
@@ -196,13 +196,16 @@ function draw() {
             <div class="info-row">${icon('lock')}<div><b>Пароль под вашим контролем</b><span>Вход выполняется на официальной странице auth.e-klase.lv в изолированном окне, и kDiary пароль не видит. Он сохраняется, только если вы сами включите автовход: в зашифрованном виде, на этом компьютере. «Выйти» удаляет его.</span></div></div>
             <div class="info-row">${icon('shield')}<div><b>Сессия зашифрована</b><span>${ctx.state.encryption ? tr('Чтобы не входить при каждом запуске, состояние входа официального сайта хранится на этом компьютере в зашифрованном виде ({0}). Выход удаляет его.', ctx.state.platform === 'darwin' ? tr('Связка ключей macOS') : tr('защита данных Windows')) : tr('Шифрование системы недоступно, поэтому вход не сохраняется между запусками.')}</span></div></div>
             <div class="info-row">${icon('eye')}<div><b>Данные остаются у вас</b><span>Дневник, оценки и письма загружаются напрямую с e-klase.lv и хранятся только в профиле этого компьютера. Другим серверам они не передаются.</span></div></div>
+            <div class="info-row">${icon('flag')}<div><b>Сообщения о проблемах</b><span>Уходят только по вашей кнопке и только тем текстом, который вы видите перед отправкой.</span></div></div>
           </div>
         </section>
 
         <section class="set-group" id="g-about">
           <h3 class="eyebrow">О программе</h3>
           <div class="card set-card set-about rise" style="--i:${i++}">
-            <div class="about-brand"><canvas data-dots="kDiary" data-h="30" data-color="--accent-2"></canvas><span class="faint mono">версия ${ctx.state.version}</span><span class="grow"></span><button class="btn quiet sm" data-news-open>Что нового</button></div>
+            <div class="about-brand"><canvas data-dots="kDiary" data-h="30" data-color="--accent-2"></canvas><span class="grow"></span><button class="btn quiet sm" data-news-open>Что нового</button></div>
+            <p class="about-by">Программу сделал <a data-author>ivnks (Max)</a></p>
+            <dl class="about-vers selectable">${Object.entries(ctx.state.versions).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
             <p class="faint">Неофициальный клиент дневника e-klase. Не связан с SIA «Izglītības sistēmas». Данные принадлежат e-klase и вашей школе.</p>
             <div class="kbd-list faint"><span><span class="kbd">Ctrl</span> <span class="kbd">1–5</span> разделы</span><span><span class="kbd">Ctrl</span> <span class="kbd">R</span> обновить</span><span><span class="kbd">←</span> <span class="kbd">→</span> дни в дневнике</span><span><span class="kbd">Ctrl</span> <span class="kbd">\\</span> боковая панель</span></div>
           </div>
@@ -228,6 +231,7 @@ function draw() {
   on(el, 'click', '.seg[data-seg=lang] button', (_e, b) => ctx.updateSettings({ lang: b.dataset.v }));
   on(el, 'click', '.seg[data-seg=snowAmount] button', async (_e, b) => { pickSeg(b); await ctx.updateSettings({ snowAmount: b.dataset.v }); });
   on(el, 'click', '.seg[data-seg=textSize] button', async (_e, b) => { pickSeg(b); await ctx.updateSettings({ textSize: b.dataset.v }); requestAnimationFrame(() => el && placeSegThumbs(el)); });
+  on(el, 'click', '[data-author]', () => window.kd.openExternal('https://github.com/ivnks'));
   on(el, 'click', '[data-news-open]', () => showWhatsNew());
   on(el, 'click', '[data-autostart]', async (_e, b) => {
     const v = await window.kd.setAutostart(b.getAttribute('aria-checked') !== 'true');
@@ -278,11 +282,6 @@ function playPreview(name) {
   stopPreview();
   const a = audio = new Audio(`assets/startup-${name}.wav`);
   a.play().catch(() => {}); a.onended = () => { if (audio === a) audio = null; };
-}
-
-function pickSeg(b) {
-  for (const x of $$('button', b.parentElement)) { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); }
-  placeSegThumbs(el);
 }
 
 // Пункт доступен, только если включены все переключатели, от которых он зависит

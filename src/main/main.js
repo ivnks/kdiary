@@ -109,10 +109,17 @@ function handle(channel, fn) {
   });
 }
 
+// Что показать в «О программе»
+const versions = () => ({
+  kDiary: app.getVersion(), Electron: process.versions.electron, Chromium: process.versions.chrome, 'Node.js': process.versions.node, V8: process.versions.v8.split('-')[0],
+  [IS_MAC ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux']: IS_MAC ? process.getSystemVersion() : `${os.version().replace(/^Windows /, '')} (${os.release()})`,
+});
+let shownReport = '';
+
 // ---------------- PIN-код ----------------
 // Пока программа заблокирована, главный процесс не отдаёт интерфейсу данные дневника.
 const pin = new Lock({ load: store.loadPin, save: store.savePin });
-const WHEN_LOCKED = new Set(['app:init', 'lock:unlock', 'lock:forgot', 'settings:set', 'whatsnew:seen', 'update:install', 'report:info', 'text:copy', 'external:open']);
+const WHEN_LOCKED = new Set(['app:init', 'lock:unlock', 'lock:forgot', 'settings:set', 'whatsnew:seen', 'update:install', 'report:info', 'report:send', 'text:copy', 'external:open']);
 let pinLocked = false;
 const isLocked = () => pinLocked && mode === 'eklase';
 const lockInfo = () => ({ on: pin.has(), locked: isLocked(), length: pin.length(), wait: pin.wait() });
@@ -389,7 +396,7 @@ function registerIpc() {
       reason: r.reason || endReason, offline: !!r.offline, error: r.error || null,
       snapshot: currentSnapshot(), status: lastStatus, settings: store.getSettings(),
       homeworkDone: store.getHomeworkDone(),
-      platform: process.platform, version: app.getVersion(), encryption: store.canEncrypt(), login: loginInfo(), lock: lockInfo(),
+      platform: process.platform, version: app.getVersion(), versions: versions(), reportOnline: report.online(), encryption: store.canEncrypt(), login: loginInfo(), lock: lockInfo(),
       update: updater.available(), whatsNew, autostart: { available: canAutostart(), on: autostartOn() },
     };
   });
@@ -410,11 +417,12 @@ function registerIpc() {
   });
   handle('lock:forgot', async () => { await logout(); return { ok: true }; });
 
-  handle('report:info', () => report.build({
+  handle('report:info', () => shownReport = report.build({
     version: app.getVersion(), os: `${process.platform} ${os.release()}`, electron: process.versions.electron,
     window: mainWin ? `${mainWin.getSize().join('x')}, scale ${screen.getDisplayMatching(mainWin.getBounds()).scaleFactor}` : '-',
     settings: store.getSettings(), status: lastStatus.state, fetchedAt: mode === 'eklase' ? client.raw.fetchedAt : null,
   }));
+  handle('report:send', (_e, text) => report.send(text, shownReport));   // уходит именно то, что показали
   handle('text:copy', (_e, text) => { clipboard.writeText(String(text).slice(0, 20000)); return { ok: true }; });
   handle('whatsnew:seen', () => { whatsNew = null; store.setSeenVersion(app.getVersion()); });
   handle('update:install', async () => {

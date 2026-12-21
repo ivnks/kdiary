@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('kd', {
   clearPin: current => ipcRenderer.invoke('lock:clear', String(current)),
   forgotPin: () => ipcRenderer.invoke('lock:forgot'),
   reportInfo: () => ipcRenderer.invoke('report:info'),
+  sendReport: text => ipcRenderer.invoke('report:send', String(text)),
   copyText: text => ipcRenderer.invoke('text:copy', String(text)),
   onLock: on('lock'),
   onUpdate: on('update:available'),

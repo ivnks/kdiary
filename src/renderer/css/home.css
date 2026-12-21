@@ -21,6 +21,10 @@
   .bento[data-n="0"] { grid-template-areas: "hero hero hero"; }
 }
 
+/* Сменили день: список уроков проявляется, остальная страница на месте */
+#sched.swap .rise { animation: none; }
+#sched.swap > * { animation: fadeIn .22s ease both; }
+
 /* ---------- Герой ---------- */
 .hero { display: flex; align-items: stretch; gap: 24px; padding: 26px 28px; min-height: 200px;
   background: radial-gradient(120% 140% at 100% 0%, rgb(var(--accent-strong-rgb) / .16), transparent 55%), radial-gradient(80% 120% at 0% 100%, rgb(var(--ink) / .025), transparent 60%), var(--surface); }

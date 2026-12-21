@@ -1,6 +1,6 @@
 'use strict';
 // Отчёт о проблеме: версия, настройки и последние ошибки. Сам никуда не отправляется: пользователь видит
-// весь текст и решает, куда его отдать. Имени, школы, оценок, писем и логина здесь нет.
+// весь текст и нажимает «Отправить». Приёмник: server/Reports.cs, адрес в package.json → reportUrl. Имени, школы, оценок, писем и логина здесь нет.
 const MAX = 15;
 const errors = [];
 
@@ -39,4 +39,24 @@ function build({ version, os, electron, window, settings, status, fetchedAt }, n
   ].join('\n');
 }
 
-module.exports = { add, build, clean };
+const pkg = require('../../package.json');
+// KDIARY_REPORT_URL нужен для проверки и действует только при запуске из исходников
+function address() {
+  const { app } = require('electron');
+  const u = (app && !app.isPackaged && process.env.KDIARY_REPORT_URL) || pkg.reportUrl || '';
+  return /^https:\/\/[\w.-]+$/.test(u) || (app && !app.isPackaged && /^http:\/\/127\.0\.0\.1:\d+$/.test(u)) ? u : null;
+}
+async function send(text, info) {
+  const url = address();
+  text = String(text || '').trim().slice(0, 1500);
+  if (!url || !text) return { ok: false };
+  try {
+    const { net } = require('electron');
+    const r = await net.fetch(url + '/report', { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, info }), signal: AbortSignal.timeout(20000) });
+    if (r.status === 429) return { ok: false, busy: true };
+    const id = r.ok ? Number((await r.json()).id) : 0;
+    return id > 0 ? { ok: true, id } : { ok: false };
+  } catch { return { ok: false }; }
+}
+
+module.exports = { add, build, clean, send, online: () => !!address() };

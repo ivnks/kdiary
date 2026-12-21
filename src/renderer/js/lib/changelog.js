@@ -1,6 +1,31 @@
 // Список изменений, новые версии сверху. Показывается после обновления и из настроек («О программе»).
 // Для каждой версии нужны все три языка с одинаковым числом пунктов (test/i18n.test.js).
 export const CHANGELOG = [
+  { version: '0.4.1', date: '2026-12-21',
+    ru: [
+      'Кот стал красивее. Он лазает по стенам, сидит на кнопках и карточках, а при смене раздела спрыгивает.',
+      'Живой фон подстраивается под расцветку: на светлой теме он теперь светлый и ночью.',
+      'На главной при выборе дня меняется только расписание, страница больше не моргает.',
+      'Сообщение о проблеме отправляется прямо из программы, аккаунт GitHub больше не нужен.',
+      'В «О программе» видны автор и версии всех частей.',
+      'Исправлено: выбранный пункт в переключателях настроек стоял не по центру.',
+    ],
+    lv: [
+      'Kaķis kļuvis skaistāks. Tas rāpjas pa sienām, sēž uz pogām un kartītēm, bet, mainot sadaļu, nolec lejā.',
+      'Dzīvais fons pielāgojas krāsu tēmai: gaišajā tēmā tas tagad ir gaišs arī naktī.',
+      'Sākumlapā, izvēloties dienu, mainās tikai stundu saraksts, un lapa vairs nemirgo.',
+      'Ziņojumu par problēmu var nosūtīt tieši no programmas, GitHub konts vairs nav vajadzīgs.',
+      'Sadaļā «Par programmu» redzams autors un visu daļu versijas.',
+      'Izlabots: izvēlētais punkts iestatījumu slēdžos nebija centrā.',
+    ],
+    en: [
+      'The cat looks better. It climbs the walls, sits on buttons and cards, and jumps off when you change sections.',
+      'The live background follows the colour theme: on the light theme it now stays light at night too.',
+      'Choosing a day on the home page changes only the timetable, so the page no longer blinks.',
+      'Problem reports are sent straight from the app, with no GitHub account needed.',
+      'The About section shows the author and the version of every part.',
+      'Fixed: the selected option in the settings switches was off centre.',
+    ] },
   { version: '0.4.0', date: '2026-12-21',
     ru: [
       'Страница предмета: темы, задания, контрольные и оценки в одном месте. Нажмите на название урока, и карточка раскроется.',

@@ -62,6 +62,12 @@ export function placeSegThumbs(root) {
   }
 }
 
+// Выбрать вариант на месте, без перерисовки
+export function pickSeg(b) {
+  for (const x of b.parentElement.querySelectorAll('button')) { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); }
+  placeSegThumbs(b.parentElement.parentElement);
+}
+
 // ---------- Подсветка и наклон карточек за курсором ----------
 export function attachSpotlight(root, enabledFn) {
   root.addEventListener('pointermove', e => {

@@ -2,7 +2,7 @@
 import { html, raw, mount, $, on } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { DotMatrix } from '../lib/dotmatrix.js';
-import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows, toggleRow } from '../lib/ui.js';
+import { empty, hydrate, grade, seg, pickSeg, placeSegThumbs, skeletonRows, toggleRow } from '../lib/ui.js';
 import { sanitize } from '../lib/sanitize.js';
 import { subjectIcon } from '../lib/subjects.js';
 import { parseCards, openHomeCards } from './homecards.js';
@@ -112,7 +112,14 @@ function draw() {
   drawNow();
   updateHwCount();
 
-  on(el, 'click', '.seg[data-seg=day] button', (_e, b) => { tab = b.dataset.v; draw(); });
+  on(el, 'click', '.seg[data-seg=day] button', (_e, b) => {
+    if (tab === b.dataset.v) return;
+    tab = b.dataset.v;
+    pickSeg(b);
+    const box = $('#sched', el), s = data();   // меняется только список уроков
+    mount(box, schedule(s.days[tab], s.snap.bells, tab)); hydrate(box);
+    box.classList.remove('swap'); void box.offsetWidth; box.classList.add('swap');
+  });
   on(el, 'click', '[data-hw]', (_e, row) => {
     const done = toggleRow(row);
     if (done === null) return;

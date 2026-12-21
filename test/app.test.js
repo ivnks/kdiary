@@ -111,10 +111,16 @@ test('страница предмета и рюкзак', async () => {
 });
 
 test('живой фон: солнце над Ригой', async () => {
-  const { sun, skyColors } = await import('../src/renderer/js/lib/sky.js');
+  const { sun, skyColors, themed } = await import('../src/renderer/js/lib/sky.js');
   const at = s => sun(new Date(s));
   assert.ok(Math.abs(at('2026-06-21T10:25:00Z').alt - 56.5) < 0.5);       // летний полдень
   assert.ok(Math.abs(at('2026-12-21T07:00:00Z').alt) < 1.5 && at('2026-12-21T07:00:00Z').rising);   // зимний восход около 9:00
   assert.ok(Math.abs(at('2026-12-21T13:43:00Z').alt) < 1.5 && !at('2026-12-21T13:43:00Z').rising);
-  for (let h = 0; h < 24; h++) for (const c of skyColors(at(`2026-03-20T${String(h).padStart(2, '0')}:00:00Z`)).flat()) assert.ok(c >= 0 && c <= 255);
+  for (let h = 0; h < 24; h++) {
+    const sky = skyColors(at(`2026-03-20T${String(h).padStart(2, '0')}:00:00Z`));
+    for (const t of ['graphite', 'warm', 'ocean', 'forest', 'cherry']) for (const c of themed(sky, t)) {
+      assert.ok(c.every(v => v >= 0 && v <= 255));
+      if (t === 'warm') assert.ok(c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 140, `${h} ч: ${c}`);   // светлая тема светлая и ночью
+    }
+  }
 });

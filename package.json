@@ -1,12 +1,13 @@
 {
   "name": "kdiary",
   "productName": "kDiary",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "kDiary - неофициальный клиент дневника на базе e-klase",
   "main": "src/main/main.js",
   "private": true,
   "license": "UNLICENSED",
   "repository": "https://github.com/ivnks/kdiary",
+  "reportUrl": "https://kdiary.ivenik.site",
   "scripts": {
     "start": "electron .",
     "research": "electron tools/research.js",
@@ -15,7 +16,8 @@
     "dist": "npx electron-builder",
     "dist:win": "npx electron-builder --win",
     "dist:mac": "npx electron-builder --mac",
-    "dist:setup": "node tools/build-setup.js"
+    "dist:setup": "node tools/build-setup.js",
+    "dist:reports": "node tools/build-reports.js"
   },
   "devDependencies": {
     "electron": "^45.8.2"

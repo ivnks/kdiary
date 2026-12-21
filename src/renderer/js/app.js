@@ -35,7 +35,7 @@ const NO_LOCK = { on: false, locked: false, length: 0, wait: 0 };
 export const state = {
   route: 'boot', view: 'home',
   snapshot: null, settings: {}, status: { state: 'idle' }, online: navigator.onLine,
-  homeworkDone: {}, platform: 'win32', version: '', encryption: true,
+  homeworkDone: {}, platform: 'win32', version: '', versions: {}, reportOnline: false, encryption: true,
   login: { saved: false, paused: false, username: '', available: false },   // автовход, без пароля
   lock: NO_LOCK,                                          // PIN-код
   subject: null, subjectBack: 'diary', subjectScroll: 0,   // страница предмета и откуда её открыли
@@ -258,6 +258,7 @@ function renderShell() {
 function renderView() {
   const el = $('#view');
   if (!el) return;
+  dispatchEvent(new Event('kd:view'));   // кот спрыгивает с того, на чём сидел
   if (currentView && currentView.destroy) currentView.destroy();
   el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
   el.scrollTop = 0;
@@ -378,7 +379,7 @@ async function start() {
   if (init.platform === 'win32' || init.platform === 'linux') document.documentElement.style.setProperty('--win-controls', '138px');
   applySettings(init.settings);
   setState({
-    settings: init.settings, platform: init.platform, version: init.version, encryption: init.encryption,
+    settings: init.settings, platform: init.platform, version: init.version, versions: init.versions, reportOnline: init.reportOnline, encryption: init.encryption,
     snapshot: init.snapshot, status: init.status || { state: 'idle' }, homeworkDone: init.homeworkDone || {},
     route: init.lock.locked ? 'lock' : init.route === 'app' && init.snapshot ? 'app' : 'login',
     loginReason: init.reason, login: init.login, lock: init.lock, autostart: init.autostart || { available: false, on: false },

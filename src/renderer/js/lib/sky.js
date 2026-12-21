@@ -25,6 +25,17 @@ export function skyColors({ alt, rising }) {
   return a.slice(1).map((c, k) => c.map((v, j) => Math.round(v + (b[k + 1][j] - v) * t)));
 }
 
+// Небо в оттенках расцветки: яркость остаётся от солнца, цвет сдвигается к акценту темы.
+// Светлая тема остаётся светлой и ночью: вместо тёмного неба персиковое.
+const TINT = { graphite: [139, 92, 246], ocean: [30, 130, 215], forest: [40, 160, 105], cherry: [214, 60, 120] };
+const luma = c => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+const mix = (a, b, t) => a.map((v, i) => Math.round(Math.min(255, v + (b[i] - v) * t)));
+export function themed(colors, theme) {
+  if (theme === 'warm') return colors.map((c, i) => mix(mix([226, 150, 96], [255, 222, 170], Math.min(1, luma(c) / 200 + i * 0.22)), c, luma(c) > 90 ? 0.22 : 0));
+  const tint = TINT[theme] || TINT.graphite;
+  return colors.map(c => mix(c, tint.map(v => Math.min(255, v * luma(c) / luma(tint))), 0.65));
+}
+
 function stars() {
   let seed = 11, out = '';
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -38,10 +49,10 @@ export function applySky(s, now = new Date()) {
   if (!s.sky) { if (el) el.remove(); el = null; drawn = ''; return; }
   if (!el) {
     el = document.createElement('div'); el.className = 'sky'; el.appendChild(document.createElement('i'));
-    el.firstChild.style.backgroundImage = stars();
+    el.style.setProperty('--stars', stars());
     document.querySelector('.backdrop').appendChild(el);
   }
-  const p = sun(now), [a, b, c] = skyColors(p).map(x => `rgb(${x.join(' ')})`), dark = Math.max(0, Math.min(1, (-2 - p.alt) / 10)).toFixed(2);
+  const p = sun(now), [a, b, c] = themed(skyColors(p), s.theme).map(x => `rgb(${x.join(' ')})`), dark = Math.max(0, Math.min(1, (-2 - p.alt) / 10)).toFixed(2);
   const sig = [a, b, c, dark].join();
   if (sig === drawn) return;
   drawn = sig;
