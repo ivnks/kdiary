@@ -1,0 +1,53 @@
+/* Расцветки. Графит описан в tokens.css, здесь только отличия остальных тем.
+   Новую тему нужно также добавить в main/store.js (ENUMS), main/main.js (CHROME) и views/settings.js. */
+
+/* Тёплый белый: светлая */
+:root[data-theme="warm"] {
+  color-scheme: light;
+  --bg: #f6f0e6; --bg-2: #efe7d9; --surface: #fffbf4; --surface-2: #f8f1e5; --surface-3: #ebe0ce; --surface-hover: #f5ecdd;
+  --ink: 74 50 28;
+  --line: rgb(var(--ink) / .1); --line-2: rgb(var(--ink) / .17); --line-3: rgb(var(--ink) / .32);
+  --text: #2b2118; --text-2: #5f5143; --text-3: #75654f; --text-4: #a39480; --on-text: #fffbf4;
+  --accent-rgb: 190 92 42; --accent-2-rgb: 150 66 28; --accent-strong-rgb: 180 83 42;
+  --accent-3: #7c3517; --accent-btn: #c66a38; --accent-ink: #fffbf4;
+  --accent-glow: rgb(var(--accent-strong-rgb) / .22);
+  --red-rgb: 200 50 58; --red-2: #b3262e; --amber-rgb: 142 94 8; --green: #2f7d4f; --green-soft: rgb(47 125 79 / .12);
+  --glow-1: #f2b27c; --glow-2: #e8c79a; --splash-bg: #fff6e6;
+  --logo-1: #fff4e2; --logo-2: #f0dcc0; --logo-dot: #96421c;
+  --knob: #fff; --shade: .14; --dot-dim: rgb(var(--ink) / .08); --dot-glow: 0;
+  --snow: 143 182 218; --frost: #7fb0dc;
+  --shadow-1: 0 1px 2px rgb(var(--ink) / .1);
+  --shadow-2: 0 10px 28px -14px rgb(var(--ink) / .28);
+  --shadow-pop: 0 20px 48px -16px rgb(var(--ink) / .35), 0 0 0 1px var(--line-2);
+}
+
+/* Океан: тёмно-синяя с голубым */
+:root[data-theme="ocean"] {
+  --bg: #070b12; --bg-2: #0a101a; --surface: #0e1623; --surface-2: #131d2d; --surface-3: #1b283c; --surface-hover: #172336;
+  --text: #f2f7fc; --text-2: #a3b3c7; --text-3: #788da6; --text-4: #4a5a70; --on-text: #070b12;
+  --accent-rgb: 92 200 255; --accent-2-rgb: 154 223 255; --accent-strong-rgb: 26 118 184;
+  --accent-3: #cfefff; --accent-btn: #2b8bd0; --accent-ink: #04233a;
+  --glow-1: #1668c9; --glow-2: #0f3f7d; --splash-bg: #0d1c30;
+  --logo-1: #17304d; --logo-2: #0b1421; --logo-dot: #cfefff;
+}
+
+/* Лес: тёмно-зелёная с мятным */
+:root[data-theme="forest"] {
+  --bg: #080c0a; --bg-2: #0b110e; --surface: #101713; --surface-2: #151e19; --surface-3: #1e2a23; --surface-hover: #19241e;
+  --text: #f2f7f4; --text-2: #a5b5ab; --text-3: #7a8d82; --text-4: #4d5c53; --on-text: #080c0a;
+  --accent-rgb: 111 214 160; --accent-2-rgb: 165 233 196; --accent-strong-rgb: 31 128 85;
+  --accent-3: #d2f6e1; --accent-btn: #2f9a69; --accent-ink: #06291a;
+  --glow-1: #1c8a5a; --glow-2: #17513a; --splash-bg: #11231a;
+  --logo-1: #1b3a2b; --logo-2: #0d1712; --logo-dot: #d2f6e1;
+}
+
+/* Вишня: тёмная с розовым */
+:root[data-theme="cherry"] {
+  --bg: #0e080b; --bg-2: #130b0f; --surface: #1a1015; --surface-2: #21151b; --surface-3: #2e1d26; --surface-hover: #281920;
+  --text: #fcf4f7; --text-2: #c0a8b1; --text-3: #987f89; --text-4: #65515a; --on-text: #0e080b;
+  --accent-rgb: 255 143 181; --accent-2-rgb: 255 184 207; --accent-strong-rgb: 196 54 108;
+  --accent-3: #ffdbe7; --accent-btn: #dc5589; --accent-ink: #3d0a1f;
+  --red-rgb: 255 107 74; --red-2: #ff9a80;
+  --glow-1: #c22e6b; --glow-2: #6d1c42; --splash-bg: #2a101b;
+  --logo-1: #46192c; --logo-2: #1c0d13; --logo-dot: #ffdbe7;
+}

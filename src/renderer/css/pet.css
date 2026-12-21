@@ -1,0 +1,61 @@
+/* Кот внизу окна (js/lib/pet.js) */
+.pet { --fur: #f0a45d; --fur-2: #d9833c; --cream: #fff1df; --ln: #4a2c1b; position: fixed; left: 0; bottom: 0; width: 92px; height: 80px; z-index: 31; pointer-events: none; }
+html.w-drifts .pet { bottom: 9px; }
+html.has-pet .view { padding-bottom: 92px; }
+.pet-body { display: block; width: 92px; height: 80px; pointer-events: none; cursor: pointer; }
+.pet-body svg { overflow: visible; }
+.pet-body .fur, .pet-body .paw, .pet-body .cream, .pet-body .legs rect { pointer-events: auto; }
+.pet .fur, .pet .legs rect { fill: var(--fur); }
+.pet .legs.far rect { fill: var(--fur-2); }
+.pet .paw, .pet .cream { fill: var(--cream); }
+.pet .stripe { fill: none; stroke: var(--fur-2); stroke-width: 3; stroke-linecap: round; }
+.pet .tail { fill: none; stroke: var(--fur-2); stroke-width: 8; stroke-linecap: round; }
+.pet .ear, .pet .nose, .pet .blush { fill: #f58a94; }
+.pet .blush { opacity: .5; }
+.pet .eyes ellipse { fill: #2d1a10; }
+.pet .hl { fill: #fff; }
+.pet .line { fill: none; stroke: var(--ln); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pet .whisk { stroke: var(--ln); stroke-width: .9; opacity: .5; stroke-linecap: round; }
+.pet .shadow { fill: rgb(0 0 0 / .22); }
+.pet .closed, .pet .glad, .pet .cap, .pet .pose { display: none; }
+html.w-hat .pet .cap { display: block; }
+.pet.walking .walk, .pet.sitting .sit, .pet.sleeping .sleep { display: block; }
+
+/* Голова общая для всех поз */
+.pet .head { transform: translate(46px, 32px); }
+.pet.walking .head { transform: translate(68px, 40px); }
+.pet.sleeping .head { transform: translate(66px, 60px); }
+.pet.left.walking svg, .pet.left.sleeping svg { transform: scaleX(-1); }
+.pet.sleeping .eyes, .pet.joy .eyes { display: none; }
+.pet.sleeping .closed, .pet.joy .glad { display: block; }
+
+.pet .eyes { transition: transform .12s linear; }
+.pet .eyes ellipse { transform-box: fill-box; transform-origin: center; animation: petBlink 4.6s infinite; }
+@keyframes petBlink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(.08); } }
+.pet .legs rect { transform-box: fill-box; transform-origin: 50% 0; }
+.pet.walking .l1 { animation: petLeg .5s ease-in-out infinite alternate; }
+.pet.walking .l2 { animation: petLeg .5s ease-in-out infinite alternate-reverse; }
+@keyframes petLeg { from { transform: rotate(-20deg); } to { transform: rotate(20deg); } }
+.pet.walking .tilt { animation: petNod .5s ease-in-out infinite alternate; }
+@keyframes petNod { from { transform: translateY(-.8px); } to { transform: translateY(1px); } }
+.pet .walk .tail { transform-origin: 20px 54px; animation: petTail 1.1s ease-in-out infinite alternate; }
+.pet .sit .tail { transform-origin: 58px 74px; animation: petTail 1.7s ease-in-out infinite alternate; }
+@keyframes petTail { from { transform: rotate(-7deg); } to { transform: rotate(9deg); } }
+.pet.sleeping .sleep .fur { transform-origin: 46px 80px; animation: petBreath 3s ease-in-out infinite alternate; }
+@keyframes petBreath { to { transform: scaleY(1.05); } }
+.pet.joy .pet-body { animation: petHop .42s var(--ease-out) 2; }
+@keyframes petHop { 40% { transform: translateY(-11px); } }
+
+.pet-z { position: absolute; left: 74px; top: 22px; display: none; }
+.pet.left .pet-z { left: 6px; }
+.pet.sleeping .pet-z { display: block; }
+.pet-z i { position: absolute; font: 700 13px/1 var(--font-mono); color: var(--accent-2); opacity: 0; animation: petZ 3.6s linear infinite; }
+.pet-z i:nth-child(2) { animation-delay: 1.2s; }
+.pet-z i:nth-child(3) { animation-delay: 2.4s; }
+@keyframes petZ { 0% { opacity: 0; transform: none; } 25% { opacity: .9; } 100% { opacity: 0; transform: translate(14px, -30px) scale(1.4); } }
+html.no-fx .pet-z i:first-child { opacity: .8; animation: none; }
+.pet-heart { position: absolute; top: 14px; color: #ff6f8b; font-size: 15px; opacity: 0; animation: petHeart 1.3s var(--ease-out) forwards; }
+@keyframes petHeart { 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), -46px) scale(1.2); } }
+.pet-say { position: absolute; bottom: 86px; left: 30px; padding: 7px 12px; border-radius: 13px 13px 13px 4px; background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--fs-12); font-weight: 550; white-space: nowrap; opacity: 0; transform: translateY(6px) scale(.95); transform-origin: 0 100%; transition: opacity .2s, transform .3s var(--ease-spring); }
+.pet-say.to-left { left: auto; right: 30px; border-radius: 13px 13px 4px 13px; transform-origin: 100% 100%; }
+.pet.talk .pet-say { opacity: 1; transform: none; }

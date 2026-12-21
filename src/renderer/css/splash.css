@@ -1,0 +1,22 @@
+/* Заставка */
+body.splash { -webkit-app-region: drag; background: radial-gradient(70% 90% at 50% 40%, var(--splash-bg) 0%, var(--bg) 70%); }
+body.splash.out { opacity: 0; transition: opacity .45s var(--ease); }
+#pt { position: fixed; inset: 0; width: 100%; height: 100%; }
+body.splash::before { content: ''; position: fixed; inset: 0; background-image: radial-gradient(rgb(var(--ink) / .05) 1px, transparent 1.2px); background-size: 18px 18px; mask-image: radial-gradient(ellipse 60% 60% at 50% 45%, #000, transparent 80%); }
+.sp-glow { position: fixed; left: 50%; top: 44%; width: 420px; height: 420px; border-radius: 50%; transform: translate(-50%, -50%) scale(.6);
+  background: radial-gradient(circle, rgb(var(--accent-strong-rgb) / .32), transparent 62%); opacity: 0; transition: opacity .9s var(--ease), transform 1.4s var(--ease-out); }
+.sp-glow.on { opacity: 1; transform: translate(-50%, -50%) scale(1); animation: breathe 3.4s ease-in-out 1.4s infinite alternate; }
+@keyframes breathe { to { scale: 1.12; } }
+.sp-center { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.sp-title { opacity: 0; transform: translateY(14px) scale(.97); transition: opacity .35s var(--ease), transform .7s var(--ease-out); }
+.sp-title.show { opacity: 1; transform: none; }
+.sp-title.up { transform: translateY(-14px); }
+.sp-sub { margin-top: 14px; font: 500 var(--fs-11)/1 var(--font-mono); letter-spacing: .18em; text-transform: uppercase; color: var(--text-3);
+  opacity: 0; transform: translateY(10px); transition: opacity .5s var(--ease), transform .7s var(--ease-out); }
+.sp-sub b { color: var(--accent-2); font-weight: 600; }
+.sp-sub.show { opacity: 1; transform: translateY(-14px); }
+.sp-load { position: fixed; left: 0; right: 0; bottom: 30px; display: flex; flex-direction: column; align-items: center; gap: 10px; opacity: 0; transform: translateY(12px); transition: opacity .6s var(--ease), transform .8s var(--ease-out); }
+.sp-load.show { opacity: 1; transform: none; }
+.sp-load canvas { filter: drop-shadow(0 0 9px rgb(var(--accent-rgb) / .45)); mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
+.sp-status { height: 16px; font-size: var(--fs-12); color: var(--text-2); transition: opacity .2s, transform .35s var(--ease-out); }
+.sp-status.swap { opacity: 0; transform: translateY(5px); }

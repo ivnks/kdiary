@@ -1,0 +1,37 @@
+# Собирает kDiary из этого кода и выкладывает в Releases. Запуск: отправить тег вида v0.2.0.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write        # создать релиз
+  id-token: write        # подписать свидетельство о сборке
+  attestations: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Тег совпадает с версией
+        shell: bash
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:setup
+      - name: Контрольные суммы
+        shell: bash
+        run: cd dist/setup && sha256sum kDiary-Setup.exe kDiary-win-x64.zip latest.json | tee SHA256SUMS.txt
+      # Свидетельство GitHub: файлы собраны здесь и из этого коммита
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/setup/*
+      - name: Релиз
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/setup/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "kDiary $GITHUB_REF_NAME" --notes "Скачайте **kDiary-Setup.exe** и запустите. Файлы собраны GitHub Actions из кода этого репозитория. Проверка происхождения: \`gh attestation verify kDiary-Setup.exe --repo $GITHUB_REPOSITORY\`"

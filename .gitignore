@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+# локальные результаты исследования API и диагностики (содержат личные данные)
+diagnostics/
+discovery*.json
+research*.json
+*.log

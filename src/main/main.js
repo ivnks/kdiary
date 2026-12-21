@@ -1,0 +1,542 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, protocol, net, shell, Menu, powerMonitor, session, screen, Notification, Tray, nativeImage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { pathToFileURL } = require('url');
+
+app.setName('kDiary');
+const store = require('./store');
+const { EKlaseSession } = require('./eklase/session');
+const { EKlaseClient } = require('./eklase/client');
+const { AutoLogin } = require('./eklase/autologin');
+const demo = require('./demo');
+const notify = require('./notify');
+const { t, setLang } = require('./i18n');
+
+const ROOT = path.join(__dirname, '..', '..');
+const RENDERER = path.join(ROOT, 'src', 'renderer');
+const ASSETS = path.join(ROOT, 'assets');
+const ORIGIN = 'app://kdiary';
+const IS_MAC = process.platform === 'darwin';
+const SHOTS = process.argv.includes('--shots');
+
+// Без этого идентификатора Windows не показывает уведомления
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'lv.kdiary.app' : process.execPath);
+
+// Звук заставки без клика пользователя
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+
+if (!SHOTS && !app.requestSingleInstanceLock()) { app.quit(); }
+
+// ---------------- Состояние ----------------
+const eSession = new EKlaseSession();
+const client = new EKlaseClient(eSession, store);
+eSession.autoLogin = new AutoLogin({ get: () => store.getLogin(), pause: () => { const c = store.getLogin(); if (c) store.setLogin({ ...c, paused: true }); } });
+eSession.on('auto-login', () => client._setStatus('syncing', 'Входим в e-klase'));
+// Что можно знать интерфейсу: включён ли автовход и для какого логина (без пароля)
+const loginInfo = () => { const c = store.getLogin(); return { saved: !!c, paused: !!(c && c.paused), username: c ? c.username : '', available: store.canEncrypt() }; };
+const validLogin = (u, p) => typeof u === 'string' && typeof p === 'string' && u.trim() && p && u.length <= 200 && p.length <= 200;
+let splashWin = null, mainWin = null, tray = null;
+let quitting = false;
+let mode = 'none';                // 'none' | 'eklase' | 'demo'
+let demoSnapshot = null;
+let bootPromise = null;
+let refreshTimer = null;
+let lastStatus = { state: 'idle' };
+
+// ---------------- Протокол app:// ----------------
+// Страницы интерфейса отдаются только из src/renderer и assets, с жёсткой CSP.
+const CSP = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+  "media-src 'self'", "font-src 'self'", "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+].join('; ');
+
+function registerProtocol() {
+  protocol.handle('app', async req => {
+    const u = new URL(req.url);
+    if (u.host !== 'kdiary') return new Response('Not found', { status: 404 });
+    let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || 'index.html';
+    const base = rel.startsWith('assets/') ? ASSETS : RENDERER;
+    if (rel.startsWith('assets/')) rel = rel.slice(7);
+    const file = path.normalize(path.join(base, rel));
+    if (!file.startsWith(base + path.sep)) return new Response('Forbidden', { status: 403 });
+    try {
+      const res = await net.fetch(pathToFileURL(file).toString());
+      const headers = new Headers(res.headers);
+      if (file.endsWith('.html')) headers.set('Content-Security-Policy', CSP);
+      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(res.body, { status: res.status, headers });
+    } catch { return new Response('Not found', { status: 404 }); }
+  });
+}
+
+// ---------------- Безопасность ----------------
+const isAppUrl = u => typeof u === 'string' && u.startsWith(ORIGIN + '/');
+const SAFE_EXTERNAL = /^https:\/\/[^/]+/i;
+
+app.on('web-contents-created', (_e, wc) => {
+  // Окна интерфейса (app://) никуда не переходят и не открывают новых окон.
+  // Окна e-klase настраиваются отдельно в eklase/session.js.
+  wc.on('will-attach-webview', e => e.preventDefault());
+  if (SHOTS || process.env.KDIARY_DEBUG) wc.on('console-message', e => String(e.sourceId || '').startsWith('app://') && console.log('[renderer]', e.level, e.message, e.sourceId ? String(e.sourceId).split('/').pop() + ':' + e.lineNumber : ''));
+  if (SHOTS || process.env.KDIARY_DEBUG) wc.on('preload-error', (_e, p, err) => console.log('[preload-error]', p, err && err.message));
+  if (wc.session !== session.defaultSession) return;
+  wc.setWindowOpenHandler(({ url }) => {
+    if (SAFE_EXTERNAL.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (e, url) => { if (!isAppUrl(url)) e.preventDefault(); });
+});
+
+function validSender(e) {
+  const url = e.senderFrame && e.senderFrame.url;
+  return isAppUrl(url);
+}
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (e, ...args) => {
+    if (!validSender(e)) throw new Error('Forbidden');
+    return fn(e, ...args);
+  });
+}
+
+// ---------------- Окна ----------------
+// Цвет окна до загрузки страницы и цвет системных кнопок (должны совпадать с css/themes.css)
+const CHROME = {
+  graphite: { bg: '#09090b', symbol: '#a1a1aa' },
+  warm: { bg: '#f6f0e6', symbol: '#5f5143' },
+  ocean: { bg: '#070b12', symbol: '#a3b3c7' },
+  forest: { bg: '#080c0a', symbol: '#a5b5ab' },
+  cherry: { bg: '#0e080b', symbol: '#c0a8b1' },
+};
+const chrome = () => CHROME[store.getSettings().theme] || CHROME.graphite;
+function applyChrome() {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  mainWin.setBackgroundColor(chrome().bg);
+  if (!IS_MAC) mainWin.setTitleBarOverlay({ color: '#00000000', symbolColor: chrome().symbol, height: 48 });
+}
+
+function baseWebPreferences(preload) {
+  return { preload: path.join(__dirname, '..', 'preload', preload), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false, devTools: !app.isPackaged };
+}
+
+function createSplash() {
+  splashWin = new BrowserWindow({
+    width: 620, height: 400, frame: false, resizable: false, center: true, show: false, transparent: false,
+    backgroundColor: chrome().bg, skipTaskbar: false, title: 'kDiary',
+    webPreferences: baseWebPreferences('splash.js'),
+  });
+  splashWin.loadURL(ORIGIN + '/splash.html?theme=' + store.getSettings().theme + '&lang=' + store.getSettings().lang);
+  splashWin.once('ready-to-show', () => splashWin.show());
+  splashWin.on('closed', () => { splashWin = null; });
+}
+
+function createMain() {
+  const saved = store.getWindowState();
+  const opts = {
+    width: 1280, height: 820, minWidth: 940, minHeight: 620, show: false, title: 'kDiary', icon: path.join(ASSETS, 'icon.png'),
+    backgroundColor: chrome().bg,
+    webPreferences: baseWebPreferences('preload.js'),
+  };
+  if (saved && saved.width && validBounds(saved)) Object.assign(opts, { x: saved.x, y: saved.y, width: saved.width, height: saved.height });
+  if (IS_MAC) Object.assign(opts, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 } });
+  else Object.assign(opts, { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: chrome().symbol, height: 48 } });
+  mainWin = new BrowserWindow(opts);
+  if (saved && saved.maximized) mainWin.maximize();
+  mainWin.loadURL(ORIGIN + '/index.html?theme=' + store.getSettings().theme + '&lang=' + store.getSettings().lang + (SHOTS ? '&shots=1' : ''));
+  mainWin.once('ready-to-show', () => {
+    mainWin.show();
+    if (splashWin) setTimeout(() => splashWin && splashWin.close(), 150);
+  });
+  const saveBounds = () => {
+    if (!mainWin || mainWin.isDestroyed() || mainWin.isMinimized()) return;
+    store.setWindowState({ ...mainWin.getNormalBounds(), maximized: mainWin.isMaximized() });
+  };
+  mainWin.on('resize', debounce(saveBounds, 500));
+  mainWin.on('move', debounce(saveBounds, 500));
+  mainWin.on('close', e => {
+    saveBounds();
+    // Крестик прячет окно в трей, если это включено и выполнен вход
+    if (quitting || !tray || mode !== 'eklase') return;
+    e.preventDefault();
+    mainWin.hide();
+    if (!store.getSettings().trayHintShown) {
+      store.setSettings({ trayHintShown: true });
+      showNotification({ title: t('kDiary работает в трее'), body: t('Так приходят уведомления. Чтобы выйти, нажмите на значок правой кнопкой. Отключить можно в настройках.'), view: 'settings' });
+    }
+  });
+  mainWin.on('closed', () => {
+    mainWin = null;
+    // Скрытое окно e-klase тоже считается окном, поэтому выходим явно
+    if (!IS_MAC) app.quit();
+  });
+  mainWin.on('focus', () => maybeRefresh('focus'));
+}
+
+function showMain(view) {
+  if (!mainWin) { if (!splashWin) createMain(); return; }
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show(); mainWin.focus();
+  if (view) send('nav:go', view);
+}
+
+// ---------------- Трей и уведомления ----------------
+function updateTray() {
+  const want = store.getSettings().tray && !SHOTS;
+  if (!want) { if (tray) { tray.destroy(); tray = null; } return; }
+  if (tray) return;
+  const img = nativeImage.createFromPath(path.join(ASSETS, IS_MAC ? 'trayTemplate.png' : 'tray.png'));
+  tray = new Tray(img);
+  tray.setToolTip('kDiary');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: t('Открыть kDiary'), click: () => showMain() },
+    { label: t('Обновить сейчас'), click: () => { if (mode === 'eklase') client.sync().catch(() => {}); } },
+    { type: 'separator' },
+    { label: t('Выйти'), click: () => app.quit() },
+  ]));
+  if (!IS_MAC) tray.on('click', () => showMain());
+}
+
+const liveNotifications = new Set();   // иначе сборщик мусора удалит их раньше клика
+function showNotification({ title, body, view }) {
+  if (!Notification.isSupported()) return false;
+  const n = new Notification({ title, body, icon: path.join(ASSETS, 'icon.png') });
+  liveNotifications.add(n);
+  const drop = () => liveNotifications.delete(n);
+  n.on('click', () => { drop(); showMain(view); });
+  n.on('close', drop); n.on('failed', (_e, err) => { drop(); console.warn('[notify]', err); });
+  n.show();
+  return true;
+}
+
+const NOTIFY_KEYS = { grades: 'notifyGrades', mail: 'notifyMail', changes: 'notifyChanges', tests: 'notifyTests' };
+function checkNews(snap) {
+  if (mode !== 'eklase' || !snap || !snap.fetchedAt) return;
+  const r = notify.diff(snap, store.getNotified());
+  if (r.changed) store.setNotified(r.state);
+  const s = store.getSettings();
+  // выключенные виды отмечаем как известные, чтобы после включения не пришло всё сразу
+  if (s.notify) for (const i of notify.group(r.items.filter(x => s[NOTIFY_KEYS[x.type]]))) showNotification(i);
+}
+
+function validBounds(b) {
+  return screen.getAllDisplays().some(d => {
+    const a = d.workArea;
+    return b.x < a.x + a.width - 100 && b.x + b.width > a.x + 100 && b.y >= a.y - 20 && b.y < a.y + a.height - 100;
+  });
+}
+
+function send(channel, payload) {
+  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(channel, payload);
+}
+function sendSplash(channel, payload) {
+  if (splashWin && !splashWin.isDestroyed()) splashWin.webContents.send(channel, payload);
+}
+
+// ---------------- Данные ----------------
+function currentSnapshot() {
+  if (mode === 'demo') return demoSnapshot;
+  if (mode === 'eklase' && client.hasData()) return client.snapshot();
+  return null;
+}
+function pushData() { const snap = currentSnapshot(); send('data:update', snap); checkNews(snap); }
+
+client.on('status', st => { lastStatus = st; send('sync:status', st); sendSplash('boot:status', st.message); if (st.state === 'expired') onExpired(); if (st.state === 'ok') expiredNotified = false; });
+client.on('data', () => { if (mode === 'eklase') pushData(); });
+client.on('grades-progress', p => send('grades:progress', p));
+
+let expiredNotified = false;
+function onExpired() {
+  if (!expiredNotified && mainWin && !mainWin.isVisible() && store.getSettings().notify) {
+    expiredNotified = true;
+    showNotification({ title: t('Нужно войти в e-klase'), body: t('Сессия истекла, новые данные не загружаются.') });
+  }
+  store.clearTabState();
+  send('auth:expired', { reason: loginInfo().paused ? 'autofail' : 'expired' });
+}
+
+// Запуск: тихая проверка сохранённого входа, пока играет заставка
+function boot() {
+  if (bootPromise) return bootPromise;
+  bootPromise = (async () => {
+    const hasCache = client.loadCache();
+    const state = store.loadTabState();
+    const auto = eSession.autoLogin.available();
+    if (!state && !auto) return { route: 'login', reason: loginInfo().paused ? 'autofail' : hasCache ? 'expired' : 'new' };
+    if (state) eSession.setRestoreState(state);
+    mode = 'eklase';
+    sendSplash('boot:status', 'Проверка сессии e-klase');
+    try {
+      await client.sync();
+      return { route: 'app' };
+    } catch (e) {
+      if (e.code === 'SESSION_EXPIRED') { mode = 'none'; store.clearTabState(); return { route: 'login', reason: loginInfo().paused ? 'autofail' : 'expired' }; }
+      // нет сети или ошибка сайта: открываем сохранённые данные
+      if (client.hasData()) return { route: 'app', offline: e.code === 'OFFLINE', error: e.message };
+      mode = 'none';
+      return { route: 'login', reason: e.code === 'OFFLINE' ? 'offline' : 'error', error: e.message };
+    }
+  })();
+  return bootPromise;
+}
+
+function scheduleRefresh() {
+  clearInterval(refreshTimer);
+  const min = store.getSettings().refreshMinutes;
+  if (!min) return;
+  refreshTimer = setInterval(() => maybeRefresh('timer'), min * 60e3);
+}
+
+let lastRefresh = 0;
+function maybeRefresh(reason) {
+  if (mode !== 'eklase' || !net.isOnline()) return;
+  const min = store.getSettings().refreshMinutes;
+  if (!min) return;
+  if (mainWin && mainWin.isMinimized() && reason === 'timer' && !store.getSettings().notify) return;
+  const since = Date.now() - Math.max(lastRefresh, Date.parse(client.raw.fetchedAt || 0) || 0);
+  if (since < min * 60e3 * (reason === 'focus' ? 0.5 : 0.95)) return;
+  lastRefresh = Date.now();
+  client.sync().catch(() => {});
+}
+
+// ---------------- IPC ----------------
+function registerIpc() {
+  // Заставка закончила анимацию; ждём результат тихой проверки и открываем главное окно
+  ipcMain.handle('splash:finished', async e => {
+    if (!splashWin || e.sender !== splashWin.webContents) return;
+    if (SHOTS) { mode = 'demo'; demoSnapshot = demo.buildSnapshot(); }
+    else await boot();
+    if (!mainWin) createMain();
+  });
+  ipcMain.handle('splash:settings', e => {
+    if (!splashWin || e.sender !== splashWin.webContents) return {};
+    const s = store.getSettings();
+    return { sound: s.sound, fx: s.fx, startupSound: s.startupSound };
+  });
+
+  handle('app:init', async () => {
+    const r = SHOTS ? { route: 'app' } : await boot();
+    return {
+      route: mode === 'none' ? 'login' : r.route,
+      reason: r.reason || null, offline: !!r.offline, error: r.error || null,
+      snapshot: currentSnapshot(), status: lastStatus, settings: store.getSettings(),
+      homeworkDone: store.getHomeworkDone(),
+      platform: process.platform, version: app.getVersion(), encryption: store.canEncrypt(), login: loginInfo(),
+    };
+  });
+
+  handle('settings:set', (_e, patch) => {
+    const s = store.setSettings(patch);
+    scheduleRefresh();
+    if (patch && 'theme' in patch) applyChrome();
+    if (patch && 'lang' in patch) { setLang(s.lang); setupMenu(); if (tray) { tray.destroy(); tray = null; } }
+    if (patch && ('tray' in patch || 'lang' in patch)) updateTray();
+    return s;
+  });
+
+  handle('auth:login', async () => {
+    if (!net.isOnline()) return { ok: false, offline: true, error: 'Нет подключения к интернету' };
+    const r = await eSession.interactiveLogin(mainWin);
+    if (!r.ok) return r;
+    mode = 'eklase'; demoSnapshot = null;
+    client.clear();
+    try {
+      await client.sync();
+      scheduleRefresh();
+      return { ok: true, snapshot: currentSnapshot() };
+    } catch (e) {
+      if (client.hasData()) return { ok: true, snapshot: currentSnapshot(), warning: e.message };
+      mode = 'none';
+      return { ok: false, error: e.message, code: e.code };
+    }
+  });
+
+  // Автовход: сохранить данные и сразу войти (экран входа)
+  handle('auth:auto', async (_e, u, p) => {
+    if (!validLogin(u, p)) return { ok: false, error: 'Введите логин и пароль' };
+    if (!net.isOnline()) return { ok: false, error: 'Нет подключения к интернету' };
+    if (!store.setLogin({ username: u.trim(), password: p })) return { ok: false, error: 'Шифрование системы недоступно, поэтому пароль не сохранён' };
+    eSession.autoLogin.reset();
+    mode = 'eklase'; demoSnapshot = null;
+    const before = client.raw;   // при неудаче вернём сохранённые данные
+    client.clear();
+    try {
+      await client.sync();
+      scheduleRefresh();
+      return { ok: true, snapshot: currentSnapshot(), login: loginInfo() };
+    } catch (e) {
+      if (client.hasData()) return { ok: true, snapshot: currentSnapshot(), warning: e.message, login: loginInfo() };
+      mode = 'none';
+      const rejected = loginInfo().paused || e.code === 'SESSION_EXPIRED';
+      store.clearLogin();          // непроверенный пароль не храним
+      if (before.fetchedAt) { client.raw = before; client._save(); }
+      return { ok: false, error: rejected ? 'e-klase не принял вход. Проверьте логин и пароль.' : e.code === 'AUTO_LATER' ? 'e-klase не ответил вовремя' : e.message, login: loginInfo() };
+    }
+  });
+  // Сохранить из настроек: проверится, когда e-klase в следующий раз попросит войти
+  handle('login:save', (_e, u, p) => {
+    if (!validLogin(u, p)) return { ok: false, error: 'Введите логин и пароль' };
+    if (!store.setLogin({ username: u.trim(), password: p })) return { ok: false, error: 'Шифрование системы недоступно, поэтому пароль не сохранён' };
+    eSession.autoLogin.reset();
+    return { ok: true, login: loginInfo() };
+  });
+  handle('login:forget', () => { store.clearLogin(); return { ok: true, login: loginInfo() }; });
+
+  handle('auth:logout', async () => {
+    store.clearLogin();
+    mode = 'none'; demoSnapshot = null;
+    clearInterval(refreshTimer);
+    client.clear();
+    store.clearTabState();
+    store.setHomeworkDone({});
+    store.setNotified(null);
+    await eSession.logout();
+    return { ok: true };
+  });
+
+  handle('demo:enter', () => {
+    mode = 'demo';
+    demoSnapshot = demo.buildSnapshot();
+    return { ok: true, snapshot: demoSnapshot };
+  });
+  handle('demo:exit', () => { mode = 'none'; demoSnapshot = null; return { ok: true }; });
+
+  handle('data:refresh', async (_e, opts) => {
+    if (mode === 'demo') { demoSnapshot = demo.buildSnapshot(); await sleep(600); return { ok: true, snapshot: demoSnapshot }; }
+    if (mode !== 'eklase') return { ok: false, error: 'Нет входа' };
+    try { lastRefresh = Date.now(); await client.sync({ full: !!(opts && opts.full) }); return { ok: true, snapshot: currentSnapshot() }; }
+    catch (e) { return { ok: false, error: e.message, code: e.code, snapshot: currentSnapshot() }; }
+  });
+
+  handle('data:settled', async () => { if (mode === 'eklase') await client.settled(); return { ok: true, snapshot: currentSnapshot() }; });
+
+  handle('data:week', async (_e, date) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('bad date');
+    if (mode !== 'eklase') return { ok: true, snapshot: currentSnapshot() };
+    try { const changed = await client.week(date); return { ok: true, changed, snapshot: changed ? currentSnapshot() : null }; }
+    catch (e) { return { ok: false, error: e.message, code: e.code }; }
+  });
+
+  handle('mail:refresh', async () => {
+    if (mode !== 'eklase') return { ok: true, snapshot: currentSnapshot() };
+    try { await client.syncMail(); return { ok: true, snapshot: currentSnapshot() }; }
+    catch (e) { return { ok: false, error: e.message, code: e.code }; }
+  });
+
+  handle('homework:set', (_e, id, done) => {
+    const map = store.getHomeworkDone();
+    const key = String(id).slice(0, 80);
+    if (done) map[key] = Date.now(); else delete map[key];
+    // старые отметки (старше 120 дней) удаляем
+    for (const [k, t] of Object.entries(map)) if (Date.now() - t > 120 * 86400e3) delete map[k];
+    store.setHomeworkDone(map);
+    return map;
+  });
+
+  // Официальная страница e-klase в отдельном окне (только разрешённые разделы)
+  handle('eklase:open', async (_e, where) => {
+    const paths = { mail: '/mail', diary: '/diary', overview: '/overview', home: '/home' };
+    if (mode !== 'eklase') return { ok: false };
+    await eSession.openOfficial(paths[where] || '/home', mainWin);
+    return { ok: true };
+  });
+
+  handle('external:open', (_e, url) => {
+    if (typeof url === 'string' && SAFE_EXTERNAL.test(url) && !/^https:\/\/(auth|family)\.e-klase\.lv/i.test(url)) shell.openExternal(url);
+    return { ok: true };
+  });
+
+  handle('notify:test', () => ({ ok: showNotification({ title: t('Уведомления работают'), body: t('Так kDiary сообщит о новой оценке, письме или замене урока.'), view: 'home' }) }));
+
+  handle('diag:export', () => {
+    const dir = store.diagnosticsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'kdiary-data-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json');
+    const payload = { version: app.getVersion(), platform: process.platform, mode, status: lastStatus, raw: mode === 'eklase' ? client.raw : null };
+    fs.writeFileSync(file, JSON.stringify(payload, null, 1));
+    shell.showItemInFolder(file);
+    return { ok: true, file };
+  });
+}
+
+// ---------------- Меню ----------------
+function setupMenu() {
+  if (!IS_MAC) { Menu.setApplicationMenu(null); return; }
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { label: t('Вид'), submenu: [{ role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
+    { role: 'windowMenu' },
+  ]));
+}
+
+// ---------------- Скриншоты для самопроверки (npm run shots) ----------------
+async function runShots() {
+  const out = process.env.KDIARY_SHOTS_DIR || path.join(app.getPath('temp'), 'kdiary-shots');
+  fs.mkdirSync(out, { recursive: true });
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  console.log('[shots] waiting for main window');
+  while (!mainWin) await wait(200);
+  console.log('[shots] main window created');
+  if (mainWin.webContents.isLoading()) await new Promise(r => mainWin.webContents.once('did-finish-load', r));
+  await wait(2500);
+  const errors = [];
+  mainWin.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 3) errors.push(e.message); });
+  const shot = async name => { const img = await mainWin.webContents.capturePage(); fs.writeFileSync(path.join(out, name + '.png'), img.toPNG()); };
+  const go = async (route, ms = 1400) => { await mainWin.webContents.executeJavaScript(`window.__kdTest && window.__kdTest.go(${JSON.stringify(route)})`); await wait(ms); };
+  for (const [w, h, tag] of [[1280, 820, 'l'], [960, 640, 's'], [1680, 1000, 'xl']]) {
+    mainWin.setSize(w, h); await wait(700);
+    for (const r of ['home', 'diary', 'grades', 'mail', 'settings']) { await go(r); await shot(`${tag}-${r}`); }
+  }
+  mainWin.setSize(1280, 820); await wait(500);
+  for (const st of ['login', 'login-expired', 'state-offline', 'state-empty', 'state-error']) { await go(st, 1200); await shot('x-' + st); }
+  fs.writeFileSync(path.join(out, 'console-errors.json'), JSON.stringify(errors, null, 1));
+  console.log('[shots] saved to ' + out + ', console errors: ' + errors.length);
+  app.quit();
+}
+
+// ---------------- Жизненный цикл ----------------
+app.whenReady().then(() => {
+  setLang(store.getSettings().lang);
+  registerProtocol();
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(false));
+  eSession.init();
+  registerIpc();
+  setupMenu();
+  updateTray();
+  createSplash();
+  // напоминание о контрольной зависит от времени, а не только от новых данных
+  setInterval(() => { if (mode === 'eklase') checkNews(currentSnapshot()); }, 10 * 60e3);
+  if (!SHOTS) boot().then(() => scheduleRefresh());
+  else runShots().catch(e => { console.error('[shots]', e); app.quit(); });
+
+  powerMonitor.on('resume', () => setTimeout(() => maybeRefresh('resume'), 5000));
+  app.on('activate', () => { showMain(); });
+});
+
+app.on('second-instance', () => {
+  if (mainWin) showMain(); else if (splashWin) splashWin.focus();
+});
+
+app.on('window-all-closed', () => {
+  // На macOS приложение остаётся в доке, как принято на этой платформе
+  if (!IS_MAC) app.quit();
+});
+
+// Перед выходом сохраняем актуальное состояние входа (сайт мог обновить токены)
+app.on('before-quit', e => {
+  if (quitting) return;
+  quitting = true;
+  clearInterval(refreshTimer);
+  if (mode !== 'eklase') { eSession.destroy(); return; }
+  e.preventDefault();
+  const done = () => { eSession.destroy(); app.quit(); };
+  Promise.race([eSession.readTabState(), sleep(1500).then(() => null)])
+    .then(st => { if (st) store.saveTabState(st); })
+    .catch(() => {})
+    .finally(done);
+});
+
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }

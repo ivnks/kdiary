@@ -1,0 +1,99 @@
+/* Каркас приложения: заголовок окна, боковая панель, страницы */
+.app { position: relative; z-index: 1; display: grid; grid-template-columns: var(--sidebar) 1fr; height: 100vh; transition: grid-template-columns .42s var(--ease-out); }
+.app.mini { grid-template-columns: var(--sidebar-mini) 1fr; }
+
+/* Полоса заголовка окна: перетаскивание и место под системные кнопки */
+.titlebar { position: fixed; top: 0; left: 0; right: 0; height: var(--titlebar); -webkit-app-region: drag; z-index: 20; pointer-events: none; }
+.titlebar > * { pointer-events: auto; }
+
+/* ---------- Боковая панель ---------- */
+.sidebar {
+  position: relative; display: flex; flex-direction: column; min-width: 0; height: 100vh;
+  padding: calc(var(--titlebar) + 4px) 12px 14px; background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 86%, transparent), color-mix(in srgb, var(--bg-2) 90%, transparent));
+  backdrop-filter: blur(24px); box-shadow: inset -1px 0 0 var(--line); z-index: 21;
+}
+.platform-darwin .sidebar { padding-top: calc(var(--titlebar) + 14px); }
+.brand { position: absolute; top: 0; left: 0; right: 0; height: var(--titlebar); display: flex; align-items: center; gap: 10px; padding: 0 22px; -webkit-app-region: drag; }
+.platform-darwin .brand { padding-left: 86px; }
+.brand-mark { width: 26px; height: 26px; flex: none; }
+.brand-name { font: 650 var(--fs-16)/1 var(--font-display); letter-spacing: -.01em; white-space: nowrap; transition: opacity .25s; }
+.brand-name span { color: var(--accent-2); }
+.app.mini .brand-name { opacity: 0; pointer-events: none; }
+.platform-darwin .app.mini .brand-mark { opacity: 0; }
+
+.nav { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.nav-label { padding: 14px 12px 8px; transition: opacity .2s; white-space: nowrap; }
+.app.mini .nav-label { opacity: 0; }
+.nav-item {
+  position: relative; display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px; border-radius: var(--r-md);
+  color: var(--text-2); font-weight: 550; font-size: var(--fs-13); white-space: nowrap; overflow: hidden;
+  transition: background var(--t-fast), color var(--t-fast);
+  -webkit-app-region: no-drag;
+}
+.nav-item .i { width: 19px; height: 19px; transition: color var(--t-fast), transform .3s var(--ease-spring); }
+.nav-item:hover { background: rgb(var(--ink) / .04); color: var(--text); }
+.nav-item:hover .i { transform: scale(1.06); }
+.nav-item.on { color: var(--text); background: linear-gradient(90deg, var(--accent-soft-2), var(--accent-soft) 70%, transparent); box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / .14); }
+.nav-item.on .i { color: var(--accent-2); }
+.nav-item.on::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); box-shadow: 0 0 12px var(--accent); animation: barIn .4s var(--ease-out); }
+@keyframes barIn { from { transform: scaleY(0); } }
+.nav-item .label { transition: opacity .2s; }
+.app.mini .nav-item .label { opacity: 0; }
+.nav-item .count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent-strong); color: #fff; font: 650 var(--fs-10)/20px var(--font-mono); text-align: center; transition: opacity .2s; }
+.app.mini .nav-item .count { position: absolute; top: 6px; left: 32px; min-width: 8px; width: 8px; height: 8px; padding: 0; font-size: 0; }
+.sidebar .spacer { flex: 1; }
+
+.sync {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; border-radius: var(--r-md);
+  font-size: var(--fs-11); color: var(--text-3); white-space: nowrap; overflow: hidden; -webkit-app-region: no-drag; cursor: pointer;
+  transition: background var(--t-fast);
+}
+.sync:hover { background: rgb(var(--ink) / .04); }
+.sync .led { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); flex: none; margin: 0 6px; }
+.sync.syncing .led { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1s ease-in-out infinite; }
+.sync.offline .led, .sync.error .led { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.sync.expired .led { background: var(--red); box-shadow: 0 0 8px var(--red); }
+.sync.demo .led { background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
+.app.mini .sync .txt { opacity: 0; }
+
+.me { display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: var(--r-md); background: rgb(var(--ink) / .025); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; -webkit-app-region: no-drag; }
+.app.mini .me { padding: 8px; background: transparent; box-shadow: none; }
+.avatar { width: 34px; height: 34px; border-radius: 11px; flex: none; display: grid; place-items: center; font: 650 var(--fs-13)/1 var(--font-display); color: var(--accent-ink); background: linear-gradient(135deg, var(--accent-3), var(--accent)); box-shadow: 0 6px 16px -6px var(--accent-glow); }
+.me .who { min-width: 0; flex: 1; transition: opacity .2s; }
+.me .who b { display: block; font-size: var(--fs-13); font-weight: 600; }
+.me .who span { display: block; font-size: var(--fs-11); color: var(--text-3); }
+.app.mini .me .who, .app.mini .me .btn { opacity: 0; pointer-events: none; }
+
+.collapse-btn { position: absolute; top: calc(var(--titlebar) + 4px); right: -14px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2), 0 4px 12px rgb(0 0 0 / var(--shade)); color: var(--text-3); opacity: 0; transition: opacity .2s, color .2s, transform .3s var(--ease); -webkit-app-region: no-drag; z-index: 3; }
+.sidebar:hover .collapse-btn { opacity: 1; }
+.collapse-btn:hover { color: var(--text); }
+.app.mini .collapse-btn { transform: rotate(180deg); }
+
+/* ---------- Основная область ---------- */
+.main { position: relative; min-width: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+.topbar { height: var(--titlebar); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 calc(var(--win-controls) + 18px) 0 28px; -webkit-app-region: drag; position: relative; z-index: 5; }
+.topbar .crumb { font-size: var(--fs-12); color: var(--text-3); display: flex; align-items: center; gap: 8px; }
+.topbar .grow { flex: 1; }
+.topbar .btn { -webkit-app-region: no-drag; }
+.view { flex: 1; min-height: 0; overflow: auto; padding: 4px 28px 32px; scroll-behavior: smooth; }
+.view.enter { animation: viewIn .5s var(--ease-out) both; }
+@keyframes viewIn { from { opacity: 0; transform: translateY(8px); } }
+.page-head { display: flex; align-items: flex-end; gap: 16px; margin: 6px 0 22px; flex-wrap: wrap; }
+.page-head h1 { font: 650 var(--fs-36)/1.05 var(--font-display); letter-spacing: -.025em; }
+.page-head .sub { color: var(--text-3); font-size: var(--fs-13); margin-top: 8px; }
+.page-head .grow { flex: 1; }
+.banners { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.banners:empty { display: none; }
+
+/* Демо-лента: всегда видно, что данные ненастоящие */
+.demo-ribbon { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 8px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-2); font: 600 var(--fs-10)/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; box-shadow: inset 0 0 0 1px var(--accent-line); -webkit-app-region: no-drag; }
+.demo-ribbon .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
+
+/* Экран «Синхронизация» (js/lib/syncscreen.js) */
+.sync-screen { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; cursor: progress; background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(14px); opacity: 0; transition: opacity .3s var(--ease); }
+.sync-screen.on { opacity: 1; }
+.ss-drag { position: absolute; top: 0; left: 0; right: 0; height: var(--titlebar); -webkit-app-region: drag; }
+.ss-box { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.ss-box b { font: 650 var(--fs-28)/1.1 var(--font-display); letter-spacing: -.02em; color: var(--text); }
+.ss-box canvas { filter: drop-shadow(0 0 9px rgb(var(--accent-rgb) / .45)); }
+.ss-box span { min-height: 18px; font-size: var(--fs-13); color: var(--text-2); font-variant-numeric: tabular-nums; }

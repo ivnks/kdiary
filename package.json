@@ -1,0 +1,50 @@
+{
+  "name": "kdiary",
+  "productName": "kDiary",
+  "version": "0.2.0",
+  "description": "kDiary - неофициальный клиент дневника на базе e-klase",
+  "main": "src/main/main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "repository": "https://github.com/ivnks/kdiary",
+  "scripts": {
+    "start": "electron .",
+    "research": "electron tools/research.js",
+    "test": "node --test test/*.test.js",
+    "shots": "electron . --shots",
+    "dist": "npx electron-builder",
+    "dist:win": "npx electron-builder --win",
+    "dist:mac": "npx electron-builder --mac",
+    "dist:setup": "node tools/build-setup.js"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  },
+  "build": {
+    "appId": "lv.kdiary.app",
+    "productName": "kDiary",
+    "icon": "assets/icon.png",
+    "electronLanguages": [
+      "ru",
+      "lv",
+      "en-US"
+    ],
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.education",
+      "hardenedRuntime": true
+    }
+  }
+}
