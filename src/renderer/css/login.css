@@ -1,0 +1,45 @@
+/* Экран входа */
+.login { position: relative; z-index: 1; display: grid; grid-template-columns: 1.15fr minmax(400px, .85fr); height: 100vh; }
+@media (max-width: 960px) { .login { grid-template-columns: 1fr; } .login-art { display: none; } }
+.login-art { position: relative; overflow: hidden; display: flex; align-items: center; padding: 72px 64px 56px;
+  background: radial-gradient(90% 80% at 20% 30%, rgb(var(--accent-strong-rgb) / .18), transparent 60%), radial-gradient(60% 60% at 90% 90%, rgb(var(--accent-2-rgb) / .06), transparent 70%), var(--bg-2);
+  box-shadow: inset -1px 0 0 var(--line); }
+.login-art::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgb(var(--ink) / .06) 1px, transparent 1.2px); background-size: 22px 22px; mask-image: radial-gradient(ellipse 70% 70% at 30% 40%, #000, transparent 80%); pointer-events: none; }
+.login-art #particles { position: absolute; inset: 0; width: 100%; height: 100%; }
+.la-inner { position: relative; max-width: 560px; animation: fadeUp .8s var(--ease-out) both; }
+.la-top { display: flex; align-items: center; gap: 12px; }
+.la-top .brand-mark { width: 30px; height: 30px; }
+.la-logo { margin: 40px 0 26px; }
+.la-tag { font: 500 var(--fs-22)/1.35 var(--font-display); color: var(--text-2); letter-spacing: -.01em; max-width: 460px; }
+.la-feats { list-style: none; margin-top: 40px; display: flex; flex-direction: column; gap: 18px; }
+.la-feats li { display: flex; gap: 14px; align-items: flex-start; animation: fadeUp .7s var(--ease-out) both; }
+.la-feats li:nth-child(1) { animation-delay: .25s; } .la-feats li:nth-child(2) { animation-delay: .35s; } .la-feats li:nth-child(3) { animation-delay: .45s; }
+.la-feats .i { width: 38px; height: 38px; padding: 9px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-2); box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / .2); }
+.la-feats b { display: block; font-weight: 600; font-size: var(--fs-14); }
+.la-feats span { display: block; color: var(--text-3); font-size: var(--fs-12); margin-top: 2px; }
+
+.login-side { position: relative; display: flex; align-items: center; justify-content: center; padding: 64px 40px 40px; }
+.login-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; animation: fadeUp .7s var(--ease-out) .1s both; }
+.login-card h2 { font: 650 var(--fs-28)/1.15 var(--font-display); letter-spacing: -.02em; margin-top: 12px; }
+.lc-text { color: var(--text-2); font-size: var(--fs-13); line-height: 1.6; margin-top: 12px; }
+.lc-banners { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.lc-banners:empty { display: none; }
+.lc-go { margin-top: 24px; width: 100%; }
+.lc-hint { font-size: var(--fs-12); margin-top: 10px; text-align: center; }
+.lc-or { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: var(--text-4); font: 500 var(--fs-10)/1 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; }
+.lc-or::before, .lc-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.lc-demo { width: 100%; }
+.lc-demo-note { font-size: var(--fs-11); text-align: center; margin-top: 8px; }
+.lc-foot { display: flex; gap: 10px; align-items: flex-start; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--text-3); font-size: var(--fs-11); line-height: 1.5; }
+.lc-foot .i { color: var(--accent-2); margin-top: 1px; }
+.spinner.light { border-color: rgb(255 255 255 / .3); border-top-color: #fff; width: 14px; height: 14px; }
+.lc-lang { position: absolute; top: 60px; right: 32px; }
+.lc-auto { margin-top: 14px; }
+.lc-auto summary { display: flex; align-items: center; justify-content: center; gap: 8px; list-style: none; cursor: pointer; padding: 8px; border-radius: var(--r-sm); font-size: var(--fs-13); color: var(--text-2); }
+.lc-auto summary::-webkit-details-marker { display: none; }
+.lc-auto summary:hover { color: var(--text); background: rgb(var(--ink) / .04); }
+.lc-auto .lc-text { margin: 6px 0 12px; font-size: var(--fs-12); }
+.lc-auto .field { width: 100%; margin-bottom: 8px; }
+.lc-auto .btn { width: 100%; }
+.login-side { overflow-y: auto; }
+.login-card { margin: auto; }

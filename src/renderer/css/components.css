@@ -1,0 +1,146 @@
+/* Компоненты дизайн-системы */
+
+/* ---------- Иконки ---------- */
+.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.i.sm { width: 15px; height: 15px; }
+.i.lg { width: 22px; height: 22px; }
+
+/* ---------- Кнопки ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 36px; padding: 0 14px; border-radius: var(--r-sm);
+  font-weight: 550; font-size: var(--fs-13); letter-spacing: .005em; white-space: nowrap;
+  transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast), transform var(--t-fast), box-shadow var(--t-mid);
+  -webkit-app-region: no-drag;
+}
+.btn:active { transform: scale(.97); }
+.btn[disabled] { opacity: .5; pointer-events: none; }
+.btn.primary { background: var(--text); color: var(--on-text); }
+.btn.primary:hover { background: var(--text); box-shadow: 0 0 0 4px rgb(var(--ink) / .08); }
+.btn.accent { background: linear-gradient(180deg, var(--accent-btn), var(--accent-strong)); color: #fff; box-shadow: 0 8px 24px -8px var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / .25); }
+.btn.accent:hover { filter: brightness(1.07); box-shadow: 0 10px 30px -8px var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / .3); }
+.btn.ghost { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.btn.ghost:hover { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.btn.quiet { color: var(--text-2); }
+.btn.quiet:hover { color: var(--text); background: rgb(var(--ink) / .05); }
+.btn.sm { height: 30px; padding: 0 10px; font-size: var(--fs-12); border-radius: var(--r-xs); gap: 6px; }
+.btn.lg { height: 46px; padding: 0 20px; font-size: var(--fs-14); border-radius: var(--r-md); }
+.btn.icon { width: 36px; padding: 0; }
+.btn.icon.sm { width: 30px; height: 30px; border-radius: var(--r-xs); }
+.btn .spin { animation: spin .9s linear infinite; }
+
+/* ---------- Карточки ---------- */
+.card {
+  position: relative; background: var(--surface); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line);
+  overflow: hidden; isolation: isolate;
+}
+.card::before {   /* тонкий верхний блик */
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: linear-gradient(180deg, rgb(var(--ink) / .025), transparent 40%);
+}
+.card.hoverable { transition: box-shadow var(--t-mid), transform .35s var(--ease); }
+.card.hoverable:hover { box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line-2); }
+.card .spot { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s; z-index: 0;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgb(var(--accent-rgb) / .09), transparent 60%); }
+.card:hover .spot { opacity: 1; }
+html.no-tilt .card .spot { display: none; }
+.card-head { display: flex; align-items: center; gap: 10px; padding: 18px 20px 0; min-height: 44px; position: relative; z-index: 1; }
+.card-head .eyebrow { display: flex; align-items: center; gap: 8px; }
+.card-head .eyebrow::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.card-head .grow { flex: 1; }
+.card-body { padding: 14px 20px 20px; position: relative; z-index: 1; }
+
+/* ---------- Чипы и бейджи ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: var(--r-pill);
+  font-size: var(--fs-11); font-weight: 550; color: var(--text-2); background: rgb(var(--ink) / .05); white-space: nowrap;
+}
+.chip.accent { color: var(--accent-2); background: var(--accent-soft); }
+.chip.red { color: var(--red-2); background: var(--red-soft); }
+.chip.amber { color: var(--amber); background: var(--amber-soft); }
+.chip.green { color: var(--green); background: var(--green-soft); }
+.chip.outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
+.chip .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip.live .dot { animation: pulse 1.6s ease-in-out infinite; }
+
+/* ---------- Сегменты ---------- */
+.seg { display: inline-flex; padding: 3px; border-radius: var(--r-sm); background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); position: relative; }
+.seg button { position: relative; z-index: 1; height: 28px; padding: 0 12px; border-radius: 7px; font-size: var(--fs-12); font-weight: 600; color: var(--text-3); transition: color var(--t-fast); }
+.seg button:hover { color: var(--text-2); }
+.seg button.on { color: var(--text); }
+.seg .thumb { position: absolute; z-index: 0; top: 3px; bottom: 3px; border-radius: 7px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2), 0 2px 6px rgb(0 0 0 / var(--shade)); transition: left .32s var(--ease-out), width .32s var(--ease-out); }
+
+/* ---------- Переключатель ---------- */
+.switch { position: relative; width: 44px; height: 26px; border-radius: var(--r-pill); background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2); flex: none; transition: background var(--t-mid), box-shadow var(--t-mid); }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--knob); box-shadow: 0 2px 4px rgb(0 0 0 / var(--shade)); transition: transform .32s var(--ease-spring), background var(--t-mid); }
+.switch[aria-checked="true"] { background: var(--accent-strong); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12), 0 0 18px -4px var(--accent-glow); }
+.switch[aria-checked="true"]::after { transform: translateX(18px); background: #fff; }
+.switch[disabled] { opacity: .4; pointer-events: none; }
+
+/* ---------- Баннеры состояний ---------- */
+.banner {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--r-md);
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); font-size: var(--fs-13); color: var(--text-2);
+  animation: fadeUp .4s var(--ease-out) both;
+}
+.banner b { color: var(--text); font-weight: 600; }
+.banner .grow { flex: 1; }
+.banner.red { background: linear-gradient(90deg, var(--red-soft), transparent 70%), var(--surface-2); box-shadow: inset 0 0 0 1px rgb(var(--red-rgb) / .22); }
+.banner.red .i { color: var(--red); }
+.banner.amber { background: linear-gradient(90deg, var(--amber-soft), transparent 70%), var(--surface-2); box-shadow: inset 0 0 0 1px rgb(var(--amber-rgb) / .2); }
+.banner.amber .i { color: var(--amber); }
+.banner.accent { background: linear-gradient(90deg, var(--accent-soft), transparent 70%), var(--surface-2); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.banner.accent .i { color: var(--accent); }
+
+/* ---------- Пустые состояния и ошибки ---------- */
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 28px 16px; color: var(--text-3); min-height: 140px; height: 100%; }
+.empty canvas { opacity: .9; }
+.empty b { color: var(--text); font-weight: 600; font-size: var(--fs-14); }
+.empty p { font-size: var(--fs-12); max-width: 300px; line-height: 1.5; }
+
+/* ---------- Скелетоны ---------- */
+.skel { border-radius: 8px; background: linear-gradient(90deg, rgb(var(--ink) / .04) 0, rgb(var(--ink) / .08) 120px, rgb(var(--ink) / .04) 240px); background-size: 800px 100%; animation: shimmer 1.4s linear infinite; }
+
+/* ---------- Тосты ---------- */
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 10px; padding: 11px 16px 11px 12px; border-radius: var(--r-md); background: color-mix(in srgb, var(--surface-3) 92%, transparent); backdrop-filter: blur(20px); box-shadow: var(--shadow-pop); font-size: var(--fs-13); pointer-events: auto; animation: toastIn .45s var(--ease-spring) both; max-width: 380px; }
+.toast.out { animation: toastOut .3s var(--ease) forwards; }
+.toast .i { color: var(--accent); }
+.toast.ok .i { color: var(--green); }
+.toast.err .i { color: var(--red); }
+@keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.96); } }
+@keyframes toastOut { to { opacity: 0; transform: translateY(6px) scale(.98); } }
+
+/* ---------- Оценка ---------- */
+.grade { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 9px; font: 650 var(--fs-14)/1 var(--font-display); font-variant-numeric: tabular-nums; background: var(--surface-3); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.grade.g-hi { background: var(--accent-soft-2); color: var(--accent-3); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.grade.g-mid { background: rgb(var(--ink) / .07); color: var(--text); }
+.grade.g-lo { background: var(--amber-soft); color: var(--amber); box-shadow: inset 0 0 0 1px rgb(var(--amber-rgb) / .25); }
+.grade.g-bad { background: var(--red-soft); color: var(--red-2); box-shadow: inset 0 0 0 1px rgb(var(--red-rgb) / .25); }
+.grade.g-na { background: transparent; color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line-2); font-family: var(--font-mono); font-size: var(--fs-12); }
+.grade.sm { min-width: 24px; height: 24px; border-radius: 7px; font-size: var(--fs-12); padding: 0 6px; }
+.grade.test { position: relative; }
+.grade.test::after { content: ''; position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+
+/* ---------- Чекбокс ДЗ ---------- */
+.check { width: 20px; height: 20px; border-radius: 7px; flex: none; box-shadow: inset 0 0 0 1.5px var(--line-3); display: grid; place-items: center; transition: background var(--t-fast), box-shadow var(--t-fast); }
+.check svg { width: 12px; height: 12px; stroke: #fff; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 22; stroke-dashoffset: 22; transition: stroke-dashoffset .3s var(--ease) .05s; }
+.done .check { background: var(--accent-strong); box-shadow: none; animation: pop .4s var(--ease-spring); }
+.done .check svg { stroke-dashoffset: 0; }
+@keyframes pop { 40% { transform: scale(1.22); } }
+
+/* ---------- Прочее ---------- */
+.kbd { font: 500 var(--fs-10)/1 var(--font-mono); padding: 3px 6px; border-radius: 5px; background: var(--surface-3); color: var(--text-3); box-shadow: inset 0 -1px 0 rgb(0 0 0 / var(--shade)), inset 0 0 0 1px var(--line); }
+.divider { height: 1px; background: var(--line); margin: 6px 0; }
+.rich { line-height: 1.6; color: var(--text-2); font-size: var(--fs-13); overflow-wrap: anywhere; }
+.rich p + p, .rich ul, .rich ol { margin-top: 6px; }
+.rich ul, .rich ol { padding-left: 18px; }
+.rich strong, .rich b { color: var(--text); font-weight: 600; }
+.rich a { color: var(--accent-2); cursor: pointer; }
+.rich blockquote, .rich .quote { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg-2); box-shadow: inset 2px 0 0 var(--line-3); color: var(--text-3); font-size: var(--fs-12); }
+
+/* Поле ввода */
+.field { height: 40px; min-width: 0; padding: 0 13px; border: 0; border-radius: var(--r-sm); background: rgb(var(--ink) / .05); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text); font: inherit; font-size: var(--fs-13); outline: none; transition: box-shadow .2s; }
+.field::placeholder { color: var(--text-3); }
+.field:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px rgb(var(--accent-rgb) / .2); }
