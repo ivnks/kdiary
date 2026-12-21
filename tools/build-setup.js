@@ -40,7 +40,9 @@ if (require.main === module) {
   if (!base) { console.error('Не задан адрес загрузок: добавьте в package.json "repository": "https://github.com/имя/проект" или передайте --base.'); process.exit(1); }
   if (!/^https:\/\/[^"\\\s]+\/$/.test(base)) { console.error('Адрес должен начинаться с https:// и заканчиваться на /'); process.exit(1); }
   execSync('npx --yes electron-builder@26.18.0 --win dir --publish never', { cwd: ROOT, stdio: 'inherit' });
-  const m = pack(OUT), exe = path.join(OUT, 'kDiary-Setup.exe');
+  const exe = path.join(OUT, 'kDiary-Setup.exe');
   compile(base, exe);
+  fs.copyFileSync(exe, path.join(APP, 'Uninstall.exe'));   // удаляет и обновляет установленную программу
+  const m = pack(OUT);
   console.log(`Готово: dist/setup, версия ${m.version}, архив ${Math.round(m.size / 1048576)} МБ, загрузчик ${Math.round(fs.statSync(exe).size / 1024)} КБ`);
 }

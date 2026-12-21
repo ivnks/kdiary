@@ -35,6 +35,16 @@ export function skeletonRows(n = 4, h = 44) {
   return raw(Array.from({ length: n }, (_, i) => `<div class="skel" style="height:${h}px;margin-bottom:10px;opacity:${1 - i * 0.15}"></div>`).join(''));
 }
 
+// Отметка «сделано» у задания. Щелчок, которым выделяли текст, отметкой не считается (вернёт null).
+export function toggleRow(row) {
+  const sel = getSelection();
+  if (sel && !sel.isCollapsed && row.contains(sel.anchorNode)) return null;
+  const done = !row.classList.contains('done');
+  row.classList.toggle('done', done);
+  row.setAttribute('aria-checked', String(done));
+  return done;
+}
+
 // ---------- Оценка ----------
 export function grade(g, size = '') {
   const v = g.isNonAttendance ? (g.value || 'n') : g.value;

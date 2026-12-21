@@ -1,0 +1,45 @@
+/* Окна поверх программы (js/lib/modal.js): что нового, картинка расписания, итоги года. Плашка обновления. */
+.modal-back { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; padding: 28px; background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(12px); opacity: 0; transition: opacity .22s var(--ease); -webkit-app-region: no-drag; }
+.modal-back.on { opacity: 1; }
+.modal { position: relative; display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100vh - 56px); padding: 28px; background: var(--surface); box-shadow: var(--shadow-pop); transform: translateY(14px) scale(.98); transition: transform .35s var(--ease-out); }
+.modal-back.on .modal { transform: none; }
+.modal:focus-visible { outline: none; }
+.modal h2 { font: 650 var(--fs-28)/1.1 var(--font-display); letter-spacing: -.02em; }
+.modal-x { position: absolute; top: 14px; right: 14px; z-index: 2; }
+
+.wn-head h2 { margin-top: 10px; }
+.wn-body { flex: 1; min-height: 0; overflow: auto; margin: 18px -28px 0; padding: 0 28px; }
+.wn-body section + section { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.wn-ver { display: flex; align-items: baseline; gap: 10px; }
+.wn-ver b { font: 650 var(--fs-16)/1 var(--font-mono); color: var(--accent-2); }
+.wn-ver span { font-size: var(--fs-12); }
+.wn-body ul { list-style: none; margin-top: 12px; display: flex; flex-direction: column; gap: 9px; }
+.wn-body li { position: relative; padding-left: 18px; font-size: var(--fs-13); line-height: 1.5; color: var(--text-2); }
+.wn-body li::before { content: ''; position: absolute; left: 2px; top: .55em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.wn-foot { display: flex; justify-content: flex-end; margin-top: 20px; }
+
+.modal.share { width: min(860px, 100%); }
+.modal.share p { margin-top: 8px; font-size: var(--fs-13); }
+.share-prev { display: block; max-width: 100%; min-height: 0; object-fit: contain; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--line-2); }
+.modal.share .share-prev { margin-top: 18px; max-height: calc(100vh - 250px); align-self: center; }
+.share-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+.modal.recap { width: min(460px, 100%); height: min(660px, calc(100vh - 56px)); padding: 20px; background: radial-gradient(90% 60% at 80% 0%, var(--accent-soft-2), transparent 70%), var(--surface); }
+.rc-bars { display: flex; gap: 5px; margin-right: 44px; padding: 8px 0; }
+.rc-bars i { flex: 1; height: 3px; border-radius: 2px; background: rgb(var(--ink) / .12); transition: background .3s; }
+.rc-bars i.on { background: var(--accent); }
+.rc-body { flex: 1; min-height: 0; display: flex; cursor: pointer; }
+.rc-card { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 0 16px; }
+.rc-card h2 { font-size: var(--fs-48); overflow-wrap: anywhere; }
+.rc-card .rc-word { color: var(--accent-2); font-size: var(--fs-36); }
+.rc-card p { font-size: var(--fs-16); color: var(--text-2); }
+.rc-card .rc-label { font: 600 var(--fs-22)/1.2 var(--font-display); color: var(--text); }
+.rc-card p.faint { color: var(--text-3); font-size: var(--fs-14); }
+.rc-last { cursor: default; align-items: center; gap: 0; }
+.rc-last .share-prev { flex: 0 1 auto; }
+.rc-nav { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-12); }
+
+.update-pill { position: fixed; z-index: 40; top: 6px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 5px 0 14px; border-radius: var(--r-pill); background: var(--surface-3); box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--accent-line); font-size: var(--fs-13); font-weight: 600; white-space: nowrap; -webkit-app-region: no-drag; animation: pillIn .5s var(--ease-out) both; }
+.update-pill > .i { color: var(--accent-2); }
+.update-pill .btn { border-radius: var(--r-pill); }
+@keyframes pillIn { from { opacity: 0; transform: translate(-50%, -14px); } }

@@ -72,20 +72,35 @@ class Wave : Dots {
 }
 
 class SetupWindow : Window {
-  readonly bool removing;
+  readonly bool removing, updating;
   readonly Wave wave = new Wave { HorizontalAlignment = HorizontalAlignment.Center };
-  readonly TextBlock status = Text(13, "#a8a8b3"), sub = Text(13, "#a8a8b3"), hint = Text(11.5, "#7d7d88"), checkText = Text(12.5, "#a8a8b3"), buttonText = Text(15, "#ffffff");
-  readonly Border button, check;
+  readonly TextBlock status = Text(13, "#a8a8b3"), sub = Text(13, "#a8a8b3"), hint = Text(11.5, "#7d7d88"), buttonText = Text(15, "#ffffff");
+  readonly Border button;
+  readonly Check first, autostart;
   readonly StackPanel start = new StackPanel(), work = new StackPanel(), langs = new StackPanel { Orientation = Orientation.Horizontal };
-  bool ticked, busy;
+  bool busy, done;
   public string Failed;
 
   static SolidColorBrush C(string s) { return (SolidColorBrush)new BrushConverter().ConvertFromString(s); }
   static TextBlock Text(double size, string color) { return new TextBlock { FontSize = size, Foreground = C(color), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center }; }
   static Shapes.Path Line(string data, Brush b, double w) { return new Shapes.Path { Data = Geometry.Parse(data), Stroke = b, StrokeThickness = w }; }
 
-  public SetupWindow(bool remove) {
-    removing = remove; ticked = !remove;
+  // Строка с галочкой
+  class Check : StackPanel {
+    readonly Border box; readonly TextBlock text = Text(12.5, "#a8a8b3"); bool on;
+    public bool On { get { return on; } set { on = value; box.Background = C(on ? "#8b5cf6" : "#0dffffff"); box.BorderBrush = C(on ? "#a78bfa" : "#30ffffff"); box.Child.Visibility = on ? Visibility.Visible : Visibility.Hidden; } }
+    public string Label { set { text.Text = value; } }
+    public Check(bool ticked) {
+      text.TextAlignment = TextAlignment.Left; text.MaxWidth = 400; text.VerticalAlignment = VerticalAlignment.Center;
+      box = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center, Child = Line("M3.5,8 L6.5,11 L12,4.5", Brushes.White, 1.8) };
+      Orientation = Orientation.Horizontal; Margin = new Thickness(0, 0, 0, 9); Cursor = Cursors.Hand; Background = Brushes.Transparent;
+      Children.Add(box); Children.Add(text); MouseLeftButtonDown += Stop; MouseLeftButtonUp += delegate { On = !On; }; On = ticked;
+    }
+  }
+
+  public SetupWindow(bool remove, bool update) {
+    removing = remove; updating = update;
+    first = new Check(!remove); autostart = new Check(!remove && Installer.Autostart);
     Title = Config.Name; Width = 640; Height = 440; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.CanMinimize; AllowsTransparency = true; Background = Brushes.Transparent;
     WindowStartupLocation = WindowStartupLocation.CenterScreen; FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); UseLayoutRounding = true;
     var root = new Grid();
@@ -105,12 +120,11 @@ class SetupWindow : Window {
       Background = new LinearGradientBrush(Color.FromRgb(159, 124, 248), Color.FromRgb(124, 77, 235), 90), Effect = new DropShadowEffect { Color = Color.FromRgb(139, 92, 246), BlurRadius = 28, ShadowDepth = 4, Opacity = 0.5 } };
     button.MouseEnter += delegate { button.Opacity = 0.9; }; button.MouseLeave += delegate { button.Opacity = 1; };
     button.MouseLeftButtonDown += Stop; button.MouseLeftButtonUp += delegate { Run(); };
-    checkText.TextAlignment = TextAlignment.Left; checkText.MaxWidth = 400; checkText.VerticalAlignment = VerticalAlignment.Center;
-    check = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center, Child = Line("M3.5,8 L6.5,11 L12,4.5", Brushes.White, 1.8) };
-    var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0), Cursor = Cursors.Hand, Background = Brushes.Transparent };
-    row.Children.Add(check); row.Children.Add(checkText); row.MouseLeftButtonDown += Stop; row.MouseLeftButtonUp += delegate { ticked = !ticked; Tick(); };
-    hint.Margin = new Thickness(0, 14, 0, 0); hint.MaxWidth = 460;
-    start.Children.Add(button); start.Children.Add(row); start.Children.Add(hint);
+    var rows = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
+    rows.Children.Add(first); if (!remove) rows.Children.Add(autostart);
+    if (update) rows.Visibility = Visibility.Hidden;
+    hint.Margin = new Thickness(0, 5, 0, 0); hint.MaxWidth = 460;
+    start.Children.Add(button); start.Children.Add(rows); start.Children.Add(hint);
     start.VerticalAlignment = VerticalAlignment.Bottom; start.Margin = new Thickness(0, 0, 0, 34); root.Children.Add(start);
 
     // Экран 2: волна и этап
@@ -134,13 +148,14 @@ class SetupWindow : Window {
     KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter) Run(); if (e.Key == Key.Escape) Close(); };
     // Посреди установки окно не закрывается, чтобы не оставить половину файлов
     Closing += delegate(object s, System.ComponentModel.CancelEventArgs e) { if (busy) e.Cancel = true; };
-    Texts(); Tick();
+    // Обновление начинается само. Если оно не удалось, при закрытии окна вернётся прежняя версия.
+    if (updating) { Loaded += delegate { Run(); }; Closed += delegate { if (!done && !Config.Test) Installer.Launch(); }; }
+    Texts();
   }
   static void Stop(object s, MouseButtonEventArgs e) { e.Handled = true; }   // не начинать перетаскивание окна
 
-  void Tick() { check.Background = C(ticked ? "#8b5cf6" : "#0dffffff"); check.BorderBrush = C(ticked ? "#a78bfa" : "#30ffffff"); check.Child.Visibility = ticked ? Visibility.Visible : Visibility.Hidden; }
   void Texts() {
-    sub.Text = T._("sub"); buttonText.Text = T._(removing ? "remove" : "install"); checkText.Text = T._(removing ? "wipe" : "desktop");
+    sub.Text = T._("sub"); buttonText.Text = T._(removing ? "remove" : "install"); first.Label = T._(removing ? "wipe" : "desktop"); autostart.Label = T._("autostart");
     hint.Text = removing ? "" : T._("hint"); hint.Foreground = C("#7d7d88");
     for (int i = 0; i < 3; i++) ((TextBlock)langs.Children[i]).Foreground = C(i == T.Lang ? "#f5f5f7" : "#66666f");
   }
@@ -149,7 +164,7 @@ class SetupWindow : Window {
   public async void Run() {
     if (busy) return;
     busy = true; Failed = null; wave.Reset(); status.Text = ""; Working(true);
-    bool tick = ticked; string shown = null; double at = 0;
+    bool tick = first.On, auto = autostart.On; string shown = null; double at = 0;
     Action<string, double> step = delegate(string s, double p) {
       if (s == shown && p - at < 0.004) return;
       shown = s; at = p;
@@ -157,10 +172,11 @@ class SetupWindow : Window {
     };
     try {
       if (removing) { status.Text = T._("removing"); wave.Target = 0.7; await Task.WhenAll(Task.Run(delegate { Installer.Uninstall(tick); }), Task.Delay(900)); }
-      else await Task.Run(delegate { Installer.Install(tick, step); });
+      else if (updating) await Task.Run(delegate { Installer.WaitClosed(step); Installer.Install(false, null, step); });
+      else await Task.Run(delegate { Installer.Install(tick, auto, step); });
       status.Text = T._(removing ? "removed" : "done"); wave.Target = 1; wave.Calm = true;
       await Task.Delay(1300);
-      busy = false;
+      busy = false; done = true;
       if (!removing && !Config.Test) Installer.Launch();
       Close();
     } catch (Exception e) {

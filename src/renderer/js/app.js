@@ -8,6 +8,8 @@ import './lib/sounds.js';
 import { showSync, stepSync, hideSync, syncShown } from './lib/syncscreen.js';
 import { applyPet, petCheer } from './lib/pet.js';
 import { applyWinter } from './lib/winter.js';
+import { modalOpen } from './lib/modal.js';
+import { showUpdate, showWhatsNew } from './views/updates.js';
 import * as Home from './views/home.js';
 import * as Diary from './views/diary.js';
 import * as Grades from './views/grades.js';
@@ -61,6 +63,7 @@ export async function updateSettings(patch) {
   setState({ settings: s });
   applySettings(s);
   if ('lang' in patch) {
+    showUpdate();
     // весь текст рисуется заново, прокрутка остаётся на месте
     if (state.route === 'login') Login.redraw();
     else { const top = $('#view') ? $('#view').scrollTop : 0; render(); if ($('#view')) $('#view').scrollTo({ top, behavior: 'instant' }); }
@@ -97,7 +100,7 @@ async function finishSync() {
 function syncOnOpen() {
   if (!state.online || !state.snapshot || state.snapshot.demo || (state.status || {}).state === 'error') return;
   showSync(motionOn());
-  finishSync();
+  return finishSync();
 }
 
 function onExpired(reason = 'expired') {
@@ -168,7 +171,6 @@ function renderShell() {
         <div class="topbar">
           <div class="crumb" id="crumb"></div>
           <div class="grow"></div>
-          <span class="demo-ribbon" id="demoRibbon" hidden><span class="dot"></span>Демо-данные</span>
           <button class="btn quiet sm" id="refreshBtn" title="Обновить (Ctrl+R)">${icon('refresh', 'sm')}<span id="refreshTxt">Обновить</span></button>
         </div>
         <div class="view" id="view"></div>
@@ -207,7 +209,6 @@ function updateChrome() {
   $('#ava').textContent = (fn || 'k').charAt(0).toUpperCase();
   $('#meName').textContent = (user && user.name) || tr('Ученик');
   $('#meSub').textContent = user ? [user.className, user.school].filter(Boolean).join(' · ') : '';
-  $('#demoRibbon').hidden = !(snap && snap.demo);
   const unread = snap && snap.mail ? snap.mail.unread : 0;
   const mc = $('#mailCount'); if (mc) { mc.hidden = !unread; mc.textContent = unread > 99 ? '99+' : String(unread); }
   const crumb = { home: tr('Главная'), diary: tr('Дневник'), grades: tr('Оценки'), mail: tr('Письма'), settings: tr('Настройки') }[state.view];
@@ -215,7 +216,7 @@ function updateChrome() {
 
   const sync = $('#sync'), st = state.status || {};
   let cls = 'ok', txt = tr('Данные актуальны');
-  if (snap && snap.demo) { cls = 'demo'; txt = tr('Демо-режим'); }
+  if (snap && snap.demo) txt = tr('Обновлено') + ' ' + fmtAgo(snap.fetchedAt);
   else if (state.refreshing || st.state === 'syncing') { cls = 'syncing'; txt = tr(st.message || tr('Обновление…')); }
   else if (!state.online) { cls = 'offline'; txt = tr('Нет сети · сохранённые данные'); }
   else if (st.state === 'expired') { cls = 'expired'; txt = tr('Сессия истекла'); }
@@ -234,8 +235,8 @@ function updateChrome() {
 export function banners() {
   const out = [];
   const snap = state.snapshot, st = state.status || {};
-  if (snap && snap.demo) out.push(html`<div class="banner accent">${icon('eye')}<div class="grow"><b>Демо-режим.</b> Все данные вымышлены и не связаны с e-klase.</div><button class="btn ghost sm" data-act="login-real">Войти через e-klase</button></div>`);
-  else if (!state.online) out.push(html`<div class="banner amber">${icon('offline')}<div class="grow"><b>Нет подключения к интернету.</b> Показаны данные от ${snap && snap.fetchedAt ? fmtAgo(snap.fetchedAt) : '—'}. Обновим автоматически, когда связь вернётся.</div></div>`);
+  if (snap && snap.demo) return raw('');
+  if (!state.online) out.push(html`<div class="banner amber">${icon('offline')}<div class="grow"><b>Нет подключения к интернету.</b> Показаны данные от ${snap && snap.fetchedAt ? fmtAgo(snap.fetchedAt) : '—'}. Обновим автоматически, когда связь вернётся.</div></div>`);
   else if (st.state === 'error' && !state.refreshing) out.push(html`<div class="banner red">${icon('alert')}<div class="grow"><b>Не удалось обновить данные.</b> ${tr(st.message || '')}</div><button class="btn ghost sm" data-act="retry">Повторить</button></div>`);
   return raw(out.map(String).join(''));
 }
@@ -253,12 +254,13 @@ window.kd.onStatus(status => {
   updateChrome();
   if (currentView && currentView.update) currentView.update(ctx(), 'status');
 });
+window.kd.onUpdate(v => showUpdate(v));
 window.kd.onNavigate(view => go(view));   // клик по уведомлению
 window.kd.onExpired(p => { if (state.route === 'app' && !(state.snapshot && state.snapshot.demo)) onExpired((p && p.reason) || 'expired'); });
 window.kd.onGradesProgress(p => {
   setState({ gradesProgress: p.done >= p.total ? null : p });
   stepSync(0.6 + 0.38 * p.done / Math.max(1, p.total), tr('Загрузка истории оценок: {0} из {1}', p.done, p.total));
-  if (state.view === 'grades' && currentView.update) currentView.update(ctx(), 'progress');
+  if (state.view === 'grades' && currentView && currentView.update) currentView.update(ctx(), 'progress');
 });
 
 const setOnline = v => {
@@ -271,17 +273,18 @@ addEventListener('online', () => setOnline(true));
 addEventListener('offline', () => setOnline(false));
 
 // Делегированные действия из баннеров
-document.addEventListener('click', async e => {
+document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (!a) return;
   if (a.dataset.act === 'retry') refresh();
-  if (a.dataset.act === 'login-real') { await window.kd.exitDemo(); setState({ route: 'login', snapshot: null, loginReason: null }); render(); }
 });
 
 // Горячие клавиши
 document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
-  if (state.route !== 'app' || syncShown()) return;
+  if (state.route !== 'app' || syncShown() || modalOpen()) return;
+  // Пробел и Enter отмечают задание, как у обычной галочки
+  if ((e.key === ' ' || e.key === 'Enter') && e.target.matches('[role=checkbox]')) { e.preventDefault(); e.target.click(); return; }
   if (mod && /^[1-5]$/.test(e.key)) { e.preventDefault(); go(['home', 'diary', 'grades', 'mail', 'settings'][Number(e.key) - 1]); }
   else if (mod && e.key.toLowerCase() === 'r') { e.preventDefault(); refresh(); }
   else if (mod && e.key === '\\') { e.preventDefault(); updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed }); }
@@ -304,10 +307,12 @@ async function start() {
     settings: init.settings, platform: init.platform, version: init.version, encryption: init.encryption,
     snapshot: init.snapshot, status: init.status || { state: 'idle' }, homeworkDone: init.homeworkDone || {},
     route: init.route === 'app' && init.snapshot ? 'app' : 'login',
-    loginReason: init.reason, login: init.login,
+    loginReason: init.reason, login: init.login, autostart: init.autostart || { available: false, on: false },
   });
   render();
-  if (state.route === 'app' && !init.offline) syncOnOpen();
+  const synced = state.route === 'app' && !init.offline ? syncOnOpen() : null;
+  showUpdate(init.update);
+  if (init.whatsNew) Promise.resolve(synced).then(() => { window.kd.whatsNewSeen(); showWhatsNew(init.whatsNew); });
   if (init.route === 'app' && init.offline) toast(tr('Нет связи с e-klase. Показаны сохранённые данные.'), 'err', 4000);
   if (new URLSearchParams(location.search).has('shots')) import('./test-hooks.js').then(m => m.install({ state, setState, render, go, renderView }));
 }

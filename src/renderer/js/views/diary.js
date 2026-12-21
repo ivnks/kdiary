@@ -1,11 +1,12 @@
 // Дневник: неделя, дни, уроки с темами, ДЗ, оценками и изменениями
 import { html, raw, mount, $, on } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows, toast } from '../lib/ui.js';
+import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows, toast, toggleRow } from '../lib/ui.js';
 import { dm, withYear, lang } from '../lib/i18n.js';
 import { todayKey, parseKey, dayKey, addDays, mondayOf, tr, WEEKDAYS, WEEKDAYS_SHORT, cap, relDay, daysBetween, fmtSize } from '../lib/format.js';
 import { hasLessons, nextSchoolDay, lessonTime, dayProgress, schoolLessons, weekKeys } from './common.js';
 import { changeText } from './home.js';
+import { shareSchedule } from '../lib/share.js';
 
 let el = null, ctx = null;
 let selected = null;        // выбранный день
@@ -35,11 +36,15 @@ export function key(e) {
 }
 
 function select(k) {
-  const weekChanged = dayKey(mondayOf(parseKey(k))) !== dayKey(mondayOf(parseKey(selected)));
+  const weekChanged = dayKey(mondayOf(parseKey(k))) !== dayKey(mondayOf(parseKey(selected))), changed = k !== selected;
   selected = k;
   draw();
+  if (changed) toTop();
   if (weekChanged) ensureWeek();
 }
+
+// Новый день начинается с первого урока, а не с места, где остановились в прошлом
+const toTop = () => { if (el) el.scrollTo({ top: 0, behavior: 'instant' }); };
 
 // Подгрузка недели из e-klase, если её нет в данных или она устарела
 async function ensureWeek() {
@@ -71,6 +76,7 @@ function draw() {
     <div class="page-head">
       <div><h1>Дневник</h1><div class="sub">${withYear(range, m6.getFullYear())}${monday === dayKey(mondayOf(new Date())) ? tr(' · текущая неделя') : ''}</div></div>
       <div class="grow"></div>
+      ${!isLoading && keys.some(k => hasLessons(days[k])) ? html`<button class="btn ghost sm" data-share title="Расписание картинкой">${icon('external', 'sm')}Поделиться</button>` : ''}
       ${seg('mode', [['day', tr('День')], ['week', tr('Неделя')]], mode)}
     </div>
     <div class="weekbar card">
@@ -86,16 +92,16 @@ function draw() {
   placeSegThumbs(el);
   el.scrollTop = scrollY;
 
-  on(el, 'click', '[data-day]', (_e, b) => { select(b.dataset.day); if (mode === 'week' && b.classList.contains('wk-col-head')) { mode = 'day'; draw(); } });
+  on(el, 'click', '[data-day]', (_e, b) => { select(b.dataset.day); if (mode === 'week' && b.classList.contains('wk-col-head')) { mode = 'day'; draw(); toTop(); } });
+  on(el, 'click', '[data-share]', () => shareSchedule({ keys: weekShown(keys, days), days, bells: snap.bells, range: withYear(range, m6.getFullYear()), className: snap.user && snap.user.className }));
   on(el, 'click', '[data-nav]', (_e, b) => select(dayKey(addDays(parseKey(selected), Number(b.dataset.nav)))));
   on(el, 'click', '[data-today]', () => select(todayKey()));
-  on(el, 'click', '.seg[data-seg=mode] button', (_e, b) => { mode = b.dataset.v; draw(); });
+  on(el, 'click', '.seg[data-seg=mode] button', (_e, b) => { mode = b.dataset.v; draw(); toTop(); });
   on(el, 'click', '[data-expand]', (_e, b) => { const id = b.dataset.expand; expanded.has(id) ? expanded.delete(id) : expanded.add(id); draw(); });
   on(el, 'click', '[data-hw]', (e, row) => {
     if (e.target.closest('a')) return;
-    const done = !row.classList.contains('done');
-    row.classList.toggle('done', done);
-    ctx.toggleHomework(row.dataset.hw, done);
+    const done = toggleRow(row);
+    if (done !== null) ctx.toggleHomework(row.dataset.hw, done);
   });
   on(el, 'click', '[data-official]', () => window.kd.openOfficial('diary'));
 }
@@ -173,8 +179,9 @@ function attachments(list) {
 }
 
 // ---------- Неделя ----------
+const weekShown = (keys, days) => keys.filter((k, i) => i < 5 || hasLessons(days[k]));   // выходные только с уроками
 function weekView(keys, days, snap) {
-  const shown = keys.filter((k, i) => i < 5 || hasLessons(days[k]));
+  const shown = weekShown(keys, days);
   return html`<div class="week-grid" style="--cols:${shown.length}">${shown.map((k, ci) => {
     const d = parseKey(k), day = days[k];
     return html`<section class="wk-col card rise ${k === todayKey() ? 'today' : ''}" style="--i:${ci}">

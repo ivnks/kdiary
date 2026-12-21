@@ -4,6 +4,7 @@ import { icon } from '../lib/icons.js';
 import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows } from '../lib/ui.js';
 import { todayKey, parseKey, dayKey, addDays, tr, fmtDate, average, fmtAvg, plural, gradeClass, daysBetween } from '../lib/format.js';
 import { dm } from '../lib/i18n.js';
+import { openRecap } from './recap.js';
 import { trendCard, mountTrend, destroyTrend } from './trend.js';
 
 let el = null, ctx = null;
@@ -45,6 +46,7 @@ function draw() {
     <div class="page-head">
       <div><h1>Оценки</h1><div class="sub">${snap.user && snap.user.studyYear ? snap.user.studyYear + ' · ' : ''}${tr(range.label)}${prog ? html` · <span class="loading-note"><span class="spinner"></span>загружаем историю: ${prog.done} из ${prog.total} недель</span>` : ''}</div></div>
       <div class="grow"></div>
+      ${snap.fetchedAt && all.length && !prog ? html`<button class="btn ghost sm" data-recap>${icon('spark', 'sm')}Итоги года</button>` : ''}
       ${seg('period', [['month', tr('30 дней')], ['semester', tr('Семестр')], ['year', tr('Год')]], period)}
     </div>
     ${!snap.fetchedAt ? html`<div class="card" style="padding:20px">${skeletonRows(5, 56)}</div>` : html`
@@ -76,6 +78,7 @@ function draw() {
   el.scrollTop = scroll;
   on(el, 'click', '.seg[data-seg=period] button', (_e, b) => { period = b.dataset.v; draw(); });
   on(el, 'click', '[data-subj]', (_e, b) => { subject = b.dataset.subj || null; draw(); });
+  on(el, 'click', '[data-recap]', () => openRecap(ctx.state.snapshot));
   on(el, 'click', '[data-abs]', () => { showAbsences = !showAbsences; draw(); });
 }
 

@@ -4,6 +4,7 @@ import { icon } from '../lib/icons.js';
 import { seg, placeSegThumbs, toast, hydrate } from '../lib/ui.js';
 import { t as tr, LANGS, lang } from '../lib/i18n.js';
 import { fmtAgo, firstName } from '../lib/format.js';
+import { showWhatsNew } from './updates.js';
 
 let el = null, ctx = null, audio = null;
 
@@ -26,7 +27,7 @@ function accountKey() {
 }
 function fetchedText() {
   const snap = ctx.state.snapshot || {};
-  return snap.demo ? tr('Демо-данные создаются локально') : snap.fetchedAt ? fmtAgo(snap.fetchedAt) : tr('ещё не было');
+  return snap.fetchedAt ? fmtAgo(snap.fetchedAt) : tr('ещё не было');
 }
 
 // Образцы: фон, карточка, акцент, текст (те же цвета, что в css/themes.css)
@@ -37,6 +38,8 @@ const THEMES = [
   ['forest', 'Лес', '#080c0a', '#151e19', '#6fd6a0', '#f2f7f4'],
   ['cherry', 'Вишня', '#0e080b', '#21151b', '#ff8fb5', '#fcf4f7'],
 ];
+
+const SIZES = [['small', 'Мелкий'], ['normal', 'Стандартный'], ['large', 'Крупный'], ['xlarge', 'Огромный']];
 
 // Пункт: ключ, название, описание, от каких переключателей зависит, [варианты для сегментов]
 const GROUPS = [
@@ -83,7 +86,7 @@ function loginCard() {
     <div class="lf-fields"><input class="field" id="setUser" type="text" placeholder="Логин e-klase" value="${l.username}" autocomplete="off" spellcheck="false"><input class="field" id="setPass" type="password" placeholder="Пароль" autocomplete="off"><button class="btn accent" data-login-save>Включить</button></div></div></div>`;
 }
 
-const NAV = [['account', 'Аккаунт', 'user'], ['login', 'Автовход', 'lock'], ['lang', 'Язык', 'globe'], ['theme', 'Расцветка', 'palette'], ['winter', 'Зима', 'snow'], ['pet', 'Питомец', 'paw'], ['notify', 'Уведомления', 'bell'], ['motion', 'Анимации', 'motion'], ['sound', 'Звук', 'sound'], ['data', 'Данные', 'refresh'], ['privacy', 'Конфиденциальность', 'shield'], ['about', 'О программе', 'info']];
+const NAV = [['account', 'Аккаунт', 'user'], ['login', 'Автовход', 'lock'], ['lang', 'Язык', 'globe'], ['size', 'Размер текста', 'text'], ['theme', 'Расцветка', 'palette'], ['winter', 'Зима', 'snow'], ['pet', 'Питомец', 'paw'], ['notify', 'Уведомления', 'bell'], ['motion', 'Анимации', 'motion'], ['sound', 'Звук', 'sound'], ['system', 'Программа', 'download'], ['data', 'Данные', 'refresh'], ['privacy', 'Конфиденциальность', 'shield'], ['about', 'О программе', 'info']];
 
 function draw() {
   if (!el) return;
@@ -104,9 +107,9 @@ function draw() {
           <h3 class="eyebrow">Аккаунт</h3>
           <div class="card set-account rise" style="--i:${i++}">
             <div class="avatar lg">${(firstName(user) || 'k').charAt(0).toUpperCase()}</div>
-            <div class="grow"><b>${user.name || '—'}</b><span class="faint">${[user.className, user.school].filter(Boolean).join(' · ') || (demo ? tr('демо-аккаунт') : '')}</span>
-              <div class="set-badges">${demo ? html`<span class="chip accent">демо-режим</span>` : html`<span class="chip green"><span class="dot"></span>вход через e-klase</span>`}${user.studyYear ? html`<span class="chip">${user.studyYear}</span>` : ''}</div></div>
-            ${demo ? html`<button class="btn accent" data-act="login-real">Войти через e-klase</button>` : html`<button class="btn ghost" data-logout>${icon('logout', 'sm')}Выйти</button>`}
+            <div class="grow"><b>${user.name || '—'}</b><span class="faint">${[user.className, user.school].filter(Boolean).join(' · ')}</span>
+              <div class="set-badges">${demo ? '' : html`<span class="chip green"><span class="dot"></span>вход через e-klase</span>`}${user.studyYear ? html`<span class="chip">${user.studyYear}</span>` : ''}</div></div>
+            <button class="btn ghost" data-logout>${icon('logout', 'sm')}Выйти</button>
           </div>
         </section>
 
@@ -119,6 +122,13 @@ function draw() {
           <h3 class="eyebrow">Язык</h3>
           <div class="card set-card rise" style="--i:${i++}">
             <div class="set-row"><div class="grow"><b>Язык программы</b><span>Уроки, задания, оценки и письма остаются такими, как в e-klase.</span></div>${seg('lang', LANGS, lang)}</div>
+          </div>
+        </section>
+
+        <section class="set-group" id="g-size">
+          <h3 class="eyebrow">Размер текста</h3>
+          <div class="card set-card rise" style="--i:${i++}">
+            <div class="set-row"><div class="grow"><b>Размер текста</b><span>Вместе с буквами меняются кнопки и карточки.</span></div>${seg('textSize', SIZES, s.textSize)}</div>
           </div>
         </section>
 
@@ -145,15 +155,23 @@ function draw() {
             </div>`; })}</div>
         </section>`)}
 
+        <section class="set-group" id="g-system">
+          <h3 class="eyebrow">Программа</h3>
+          <div class="card set-card rise" style="--i:${i++}">
+            ${ctx.state.autostart.available ? html`<div class="set-row"><div class="grow"><b>Запускать вместе с Windows</b><span>kDiary тихо откроется в трее и будет присылать уведомления. Если работа в трее выключена, откроется окно.</span></div><button class="switch" role="switch" aria-checked="${String(ctx.state.autostart.on)}" aria-label="Запускать вместе с Windows" data-autostart></button></div>` : ''}
+            <div class="set-row"><div class="grow"><b>Проверять обновления</b><span>Раз в несколько часов kDiary узнаёт на GitHub номер последней версии. Ваши данные при этом не отправляются.</span></div><button class="switch" role="switch" aria-checked="${String(s.updates)}" aria-label="Проверять обновления" data-key="updates"></button></div>
+          </div>
+        </section>
+
         <section class="set-group" id="g-data">
           <h3 class="eyebrow">Данные</h3>
           <div class="card set-card rise" style="--i:${i++}">
             <div class="set-row"><div class="grow"><b>Автообновление</b><span>Как часто kDiary проверяет e-klase, пока приложение открыто. Также обновляется при возврате в окно и после сна.</span></div>
               ${seg('refresh', [['0', tr('Выкл')], ['10', tr('10 мин')], ['15', tr('15 мин')], ['30', tr('30 мин')], ['60', tr('1 час')]], String(s.refreshMinutes))}</div>
             <div class="set-row"><div class="grow"><b>Последнее обновление</b><span id="setFetched">${fetchedText()}</span></div>
-              <button class="btn ghost" data-full ${demo ? 'disabled' : ''}>${icon('refresh', 'sm')}Обновить всё</button></div>
-            <div class="set-row"><div class="grow"><b>Диагностический отчёт</b><span>Сохраняет данные, полученные из e-klase, в локальный файл, чтобы разобраться с ошибкой. Файл никуда не отправляется. Токены входа в него не попадают.</span></div>
-              <button class="btn ghost" data-diag ${demo ? 'disabled' : ''}>${icon('download', 'sm')}Сохранить</button></div>
+              <button class="btn ghost" data-full>${icon('refresh', 'sm')}Обновить всё</button></div>
+            ${demo ? '' : html`<div class="set-row"><div class="grow"><b>Диагностический отчёт</b><span>Сохраняет данные, полученные из e-klase, в локальный файл, чтобы разобраться с ошибкой. Файл никуда не отправляется. Токены входа в него не попадают.</span></div>
+              <button class="btn ghost" data-diag>${icon('download', 'sm')}Сохранить</button></div>`}
           </div>
         </section>
 
@@ -162,14 +180,14 @@ function draw() {
           <div class="card set-card set-info rise" style="--i:${i++}">
             <div class="info-row">${icon('lock')}<div><b>Пароль под вашим контролем</b><span>Вход выполняется на официальной странице auth.e-klase.lv в изолированном окне, и kDiary пароль не видит. Он сохраняется, только если вы сами включите автовход: в зашифрованном виде, на этом компьютере. «Выйти» удаляет его.</span></div></div>
             <div class="info-row">${icon('shield')}<div><b>Сессия зашифрована</b><span>${ctx.state.encryption ? tr('Чтобы не входить при каждом запуске, состояние входа официального сайта хранится на этом компьютере в зашифрованном виде ({0}). Выход удаляет его.', ctx.state.platform === 'darwin' ? tr('Связка ключей macOS') : tr('защита данных Windows')) : tr('Шифрование системы недоступно, поэтому вход не сохраняется между запусками.')}</span></div></div>
-            <div class="info-row">${icon('eye')}<div><b>Данные остаются у вас</b><span>Дневник, оценки и письма загружаются напрямую с e-klase.lv и хранятся только в профиле этого компьютера. Сторонних серверов нет.</span></div></div>
+            <div class="info-row">${icon('eye')}<div><b>Данные остаются у вас</b><span>Дневник, оценки и письма загружаются напрямую с e-klase.lv и хранятся только в профиле этого компьютера. Другим серверам они не передаются.</span></div></div>
           </div>
         </section>
 
         <section class="set-group" id="g-about">
           <h3 class="eyebrow">О программе</h3>
           <div class="card set-card set-about rise" style="--i:${i++}">
-            <div class="about-brand"><canvas data-dots="kDiary" data-h="30" data-color="--accent-2"></canvas><span class="faint mono">версия ${ctx.state.version}</span></div>
+            <div class="about-brand"><canvas data-dots="kDiary" data-h="30" data-color="--accent-2"></canvas><span class="faint mono">версия ${ctx.state.version}</span><span class="grow"></span><button class="btn quiet sm" data-news-open>Что нового</button></div>
             <p class="faint">Неофициальный клиент дневника e-klase. Не связан с SIA «Izglītības sistēmas». Данные принадлежат e-klase и вашей школе.</p>
             <div class="kbd-list faint"><span><span class="kbd">Ctrl</span> <span class="kbd">1–5</span> разделы</span><span><span class="kbd">Ctrl</span> <span class="kbd">R</span> обновить</span><span><span class="kbd">←</span> <span class="kbd">→</span> дни в дневнике</span><span><span class="kbd">Ctrl</span> <span class="kbd">\\</span> боковая панель</span></div>
           </div>
@@ -194,6 +212,12 @@ function draw() {
   });
   on(el, 'click', '.seg[data-seg=lang] button', (_e, b) => ctx.updateSettings({ lang: b.dataset.v }));
   on(el, 'click', '.seg[data-seg=snowAmount] button', async (_e, b) => { pickSeg(b); await ctx.updateSettings({ snowAmount: b.dataset.v }); });
+  on(el, 'click', '.seg[data-seg=textSize] button', async (_e, b) => { pickSeg(b); await ctx.updateSettings({ textSize: b.dataset.v }); requestAnimationFrame(() => el && placeSegThumbs(el)); });
+  on(el, 'click', '[data-news-open]', () => showWhatsNew());
+  on(el, 'click', '[data-autostart]', async (_e, b) => {
+    const v = await window.kd.setAutostart(b.getAttribute('aria-checked') !== 'true');
+    b.setAttribute('aria-checked', String(v)); ctx.setState({ autostart: { available: true, on: v } });
+  });
   on(el, 'click', '.seg[data-seg=refresh] button', async (_e, b) => {
     pickSeg(b);
     await ctx.updateSettings({ refreshMinutes: Number(b.dataset.v) });

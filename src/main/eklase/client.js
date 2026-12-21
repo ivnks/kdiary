@@ -27,6 +27,7 @@ class EKlaseClient extends EventEmitter {
     this.s = session;
     this.store = store;
     this.raw = emptyRaw();
+    this._gen = 0;          // растёт при выходе: начатые раньше загрузки не должны ничего записать
     this._sync = null;
     this._gradesSync = null;
     this._mailSync = null;
@@ -39,7 +40,14 @@ class EKlaseClient extends EventEmitter {
     return false;
   }
   hasData() { return !!this.raw.fetchedAt; }
-  clear() { this.raw = emptyRaw(); this.store.clearCache(); }
+  clear() { this._gen++; this._sync = this._gradesSync = this._mailSync = null; this.raw = emptyRaw(); this.store.clearCache(); }
+  _alive(gen) { if (gen !== this._gen) { const e = new Error('Нет входа'); e.code = 'CANCELLED'; throw e; } }
+  // Одна загрузка каждого вида за раз
+  _once(slot, run) {
+    if (this[slot]) return this[slot];
+    const p = this[slot] = run().finally(() => { if (this[slot] === p) this[slot] = null; });
+    return p;
+  }
   _save() { this.store.saveCache(this.raw); }
 
   _setStatus(state, message = '', extra = {}) {
@@ -85,17 +93,18 @@ class EKlaseClient extends EventEmitter {
 
   // ---------- Основная синхронизация ----------
   sync({ full = false } = {}) {
-    if (this._sync) return this._sync;
-    this._sync = this._doSync(full).finally(() => { this._sync = null; });
-    return this._sync;
+    return this._once('_sync', () => this._doSync(full));
   }
 
   async _doSync(full) {
+    const gen = this._gen, api = async p => { const r = await this._api(p); this._alive(gen); return r; };
+    const stop = e => ['SESSION_EXPIRED', 'OFFLINE', 'CANCELLED'].includes(e.code);
     this._setStatus('syncing', 'Загрузка дневника');
     const errors = {};
     try {
       // 1. Официальная страница дневника: профиль, периоды и текущая неделя
       const cap = await this.s.capture('/diary', { idle: 1500, minWait: 1200 });
+      this._alive(gen);
       const find = re => { const r = cap.responses.filter(x => re.test(x.url)); return r.length ? r[r.length - 1].json : undefined; };
       const user = find(/\/api\/user(\?|$)/), byYear = find(/\/api\/user\/profiles\/by-year/), periods = find(/\/api\/study-year-periods/);
       if (user) this.raw.user = user;
@@ -105,17 +114,18 @@ class EKlaseClient extends EventEmitter {
         const m = r.url.match(/\/api\/diary\?from=(\d{4}-\d{2}-\d{2})/);
         if (m && Array.isArray(r.json)) this._storeWeek(mondayOf(parseKey(m[1])), r.json);
       }
-      if (!this.raw.user) this.raw.user = await this._api('/api/user');
+      if (!this.raw.user) this.raw.user = await api('/api/user');
 
       // 2. Время уроков (окно «Stundu laiki» на странице дневника), раз в неделю
       if (!this.raw.bells || Date.now() - this.raw.bellsAt > 7 * 86400e3 || full) {
         try {
           const b = await this.s.capture(null, { action: CLICK('Stundu laiki'), idle: 1200, afterLoad: DIALOG_TEXT });
+          this._alive(gen);
           let bells = null;
           for (const r of b.responses) { bells = P.parseBellTimes(r.json); if (bells) break; }
           if (!bells && typeof b.extra === 'string') bells = P.parseBellTimes(b.extra);
           if (bells) { this.raw.bells = bells; this.raw.bellsAt = Date.now(); }
-        } catch { /* время уроков не обязательно */ }
+        } catch { this._alive(gen); /* время уроков не обязательно */ }
       }
 
       // 3. Соседние недели дневника
@@ -123,8 +133,8 @@ class EKlaseClient extends EventEmitter {
       for (const m of [monday, addDays(monday, 7), addDays(monday, -7)]) {
         const w = this.raw.weeks[dayKey(m)];
         if (w && Date.now() - w.at < 60e3) continue;
-        try { this._storeWeek(m, await this._api(this._weekPath(m))); }
-        catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'OFFLINE') throw e; errors.diary = e.message; }
+        try { this._storeWeek(m, await api(this._weekPath(m))); }
+        catch (e) { if (stop(e)) throw e; errors.diary = e.message; }
       }
 
       // 4. Предметы и учителя, контрольные, новости, посещаемость
@@ -140,15 +150,15 @@ class EKlaseClient extends EventEmitter {
         jobs.push(['excuses', `/api/absence-excuses?datePeriodModel.from=${range.from}&datePeriodModel.to=${range.to}`]);
       }
       for (const [key, path] of jobs) {
-        try { this.raw[key] = await this._api(path); }
-        catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'OFFLINE') throw e; errors[key] = e.message; }
+        try { this.raw[key] = await api(path); }
+        catch (e) { if (stop(e)) throw e; errors[key] = e.message; }
       }
 
       this._pruneChanges();
       this.raw.fetchedAt = new Date().toISOString();
       this.raw.errors = errors;
       this._save();
-      await this._persistLogin();
+      await this._persistLogin(gen);
       this._setStatus('ok', 'Данные обновлены');
       this.emit('data');
       // История оценок и почта догружаются в фоне
@@ -157,13 +167,15 @@ class EKlaseClient extends EventEmitter {
       return true;
     } catch (e) {
       const code = e.code || 'ERROR';
+      if (gen !== this._gen) throw e;           // уже вышли из аккаунта: состояние не трогаем
       this._setStatus(code === 'SESSION_EXPIRED' ? 'expired' : code === 'OFFLINE' ? 'offline' : 'error', e.message, { code });
       throw e;
     }
   }
 
-  async _persistLogin() {
+  async _persistLogin(gen) {
     const st = await this.s.readTabState();
+    this._alive(gen);
     if (st) this.store.saveTabState(st);
   }
 
@@ -179,12 +191,11 @@ class EKlaseClient extends EventEmitter {
 
   // ---------- История оценок: все недели учебного года ----------
   syncGrades() {
-    if (this._gradesSync) return this._gradesSync;
-    this._gradesSync = this._doGrades().finally(() => { this._gradesSync = null; });
-    return this._gradesSync;
+    return this._once('_gradesSync', () => this._doGrades());
   }
 
   async _doGrades() {
+    const gen = this._gen;
     const range = this._yearRange();
     if (!range) return;
     const start = mondayOf(parseKey(range.from));
@@ -200,14 +211,18 @@ class EKlaseClient extends EventEmitter {
     this.emit('grades-progress', { done: 0, total: todo.length });
     let done = 0;
     for (const m of todo.reverse()) {             // от новых недель к старым
-      try { this._storeWeek(m, await this._api(this._weekPath(m))); }
+      try { const w = await this._api(this._weekPath(m)); if (gen !== this._gen) return; this._storeWeek(m, w); }
       catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'OFFLINE') break; }
+      if (gen !== this._gen) return;
       done++;
       if (done % 4 === 0 || done === todo.length) { this._save(); this.emit('data'); this.emit('grades-progress', { done, total: todo.length }); }
       await sleep(350);                           // бережная нагрузка на сервер e-klase
+      if (gen !== this._gen) return;
     }
+    if (gen !== this._gen) return;
     this._save();
     this.emit('data');
+    if (done < todo.length) this.emit('grades-progress', { done: todo.length, total: todo.length });   // прервались: убрать индикатор
   }
 
   // ---------- Неделя дневника по запросу (переключение дат) ----------
@@ -216,7 +231,9 @@ class EKlaseClient extends EventEmitter {
     const w = this.raw.weeks[dayKey(m)];
     const isCurrentish = Math.abs((m - mondayOf(new Date())) / 86400e3) <= 7;
     if (w && Date.now() - w.at < (isCurrentish ? 5 * 60e3 : 6 * 3600e3)) return false;
-    this._storeWeek(m, await this._api(this._weekPath(m)));
+    const gen = this._gen, data = await this._api(this._weekPath(m));
+    this._alive(gen);
+    this._storeWeek(m, data);
     this._save();
     this.emit('data');
     return true;
@@ -224,15 +241,14 @@ class EKlaseClient extends EventEmitter {
 
   // ---------- Почта ----------
   syncMail() {
-    if (this._mailSync) return this._mailSync;
-    this._mailSync = this._doMail().finally(() => { this._mailSync = null; });
-    return this._mailSync;
+    return this._once('_mailSync', () => this._doMail());
   }
 
   async _doMail() {
+    const gen = this._gen, api = async p => { const r = await this._api(p); this._alive(gen); return r; };
     try {
-      const folders = await this._api('/api/mail/folders');
-      const ids = await this._api('/api/mail/message-ids?request.folderType=standardType_fmft_inbox');
+      const folders = await api('/api/mail/folders');
+      const ids = await api('/api/mail/message-ids?request.folderType=standardType_fmft_inbox');
       const list = Array.isArray(ids) ? ids.slice(0, MAIL_MAX) : [];
       const prev = (this.raw.mail && this.raw.mail.messages) || {};
       const messages = {};
@@ -241,13 +257,13 @@ class EKlaseClient extends EventEmitter {
       // статусы «прочитано» могут меняться, поэтому первую страницу запрашиваем всегда
       const firstPage = list.slice(0, MAIL_PAGE).filter(id => !need.includes(id));
       for (const batch of chunk([...need, ...firstPage], MAIL_PAGE)) {
-        const got = await this._api('/api/mail/messages?commaSeparatedIds=' + batch.join(','));
+        const got = await api('/api/mail/messages?commaSeparatedIds=' + batch.join(','));
         for (const m of Array.isArray(got) ? got : []) messages[m.id] = m;
       }
       this.raw.mail = { folders, ids: list, total: Array.isArray(ids) ? ids.length : 0, messages, at: Date.now() };
       delete this.raw.errors.mail;
     } catch (e) {
-      if (e.code === 'SESSION_EXPIRED' || e.code === 'OFFLINE') throw e;
+      if (gen !== this._gen || e.code === 'SESSION_EXPIRED' || e.code === 'OFFLINE') throw e;
       this.raw.errors.mail = e.message;
     }
     this._save();

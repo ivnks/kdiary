@@ -27,6 +27,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   tray: true,          // после закрытия окна работать в трее
   trayHintShown: false,
   pet: true,           // кот внизу окна
+  textSize: 'normal',  // размер текста, см. ZOOM в main.js
+  updates: true,       // проверять новую версию на GitHub
   diagnostics: false,  // сохранять сырые ответы e-klase для отладки (только локально)
 });
 
@@ -35,6 +37,7 @@ const ENUMS = {
   lang: ['ru', 'lv', 'en'],
   theme: ['graphite', 'warm', 'ocean', 'forest', 'cherry'],
   startupSound: ['dawn', 'pulse', 'neon'],
+  textSize: ['small', 'normal', 'large', 'xlarge'],
   snowAmount: ['light', 'normal', 'blizzard'],
 };
 
@@ -163,9 +166,17 @@ function setNotified(state) {
   try { if (state) writeAtomic(file('notified.json'), JSON.stringify(state)); else fs.rmSync(file('notified.json'), { force: true }); } catch {}
 }
 
+// Последняя версия, которую запускали. До 0.3.0 она не записывалась: такую установку узнаём по файлу окна.
+function getSeenVersion() {
+  try { return JSON.parse(fs.readFileSync(file('version.json'), 'utf8')).seen || null; }
+  catch { return fs.existsSync(file('window.json')) ? '0.2.0' : null; }
+}
+function setSeenVersion(seen) { try { writeAtomic(file('version.json'), JSON.stringify({ seen })); } catch {} }
+
 const diagnosticsDir = () => path.join(dir(), 'diagnostics');
 
 module.exports = {
+  getSeenVersion, setSeenVersion,
   getNotified, setNotified, getLogin, setLogin, clearLogin,
   DEFAULT_SETTINGS, getSettings, setSettings,
   getWindowState, setWindowState,

@@ -40,6 +40,7 @@ const P = {
   motion: '<path d="M4 12c2.5-5 5.5-5 8 0s5.5 5 8 0"/>',
   dot: '<circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>',
   people: '<circle cx="9" cy="9" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0M16 6.2a3 3 0 0 1 0 5.6M18 14.5a5.5 5.5 0 0 1 3 5"/>',
+  text: '<path d="M3 18 8 6l5 12M4.7 14h6.6M14.5 18l3-7.5 3 7.5M15.5 15.5h4"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
   paw: '<ellipse cx="12" cy="15.5" rx="4.5" ry="3.8"/><path d="M5.5 11v.5M9.3 6.5v1M14.7 6.5v1M18.5 11v.5" stroke-width="3"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5z"/>',

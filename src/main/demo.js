@@ -1,5 +1,5 @@
 'use strict';
-// Демо-данные. Всегда помечены demo: true, никогда не сохраняются на диск
+// Демо: вымышленные ученик и школа. В данных стоит demo: true, поэтому они никогда не сохраняются на диск
 // и не смешиваются с настоящими данными e-klase.
 const { dayKey, addDays, mondayOf } = require('./util/dates');
 
@@ -67,17 +67,21 @@ function buildDay(date, rand) {
   return { date: key, empty: false, lessons, notes: [], behaviour: [] };
 }
 
+const USER = { name: 'Emīls Ozoliņš', firstName: 'Emīls', lastName: 'Ozoliņš', className: '9.b', school: 'Kļavkalnu vidusskola', personType: 'skolēns' };
+
 function buildSnapshot(now = new Date()) {
   const monday = mondayOf(now);
   const today = dayKey(now);
   const days = {};
-  for (let i = -42; i < 14; i++) {
-    const d = addDays(monday, i);
+  // учебный год с 1 сентября по 31 мая
+  const y = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
+  const yearFrom = `${y}-09-01`, yearTo = `${y + 1}-05-31`;
+  for (let d = new Date(y, 8, 1), end = addDays(monday, 14); d < end; d = addDays(d, 1)) {
     days[dayKey(d)] = buildDay(d, rng(Number(dayKey(d).replace(/-/g, ''))));
   }
   // оценки в прошедших уроках
   for (const day of Object.values(days)) {
-    if (day.date >= today) continue;
+    if (day.date >= today || day.date > yearTo) continue;
     const rand = rng(Number(day.date.replace(/-/g, '')) + 7);
     for (const l of day.lessons) {
       if (rand() > 0.72) {
@@ -91,14 +95,19 @@ function buildSnapshot(now = new Date()) {
   const t1 = days[dayKey(firstSchool(now))];
   if (t1 && t1.lessons[3]) t1.lessons[3].change = { type: 'week-only' };
   const t2 = days[dayKey(firstSchool(addDays(firstSchool(now), 1)))];
-  if (t2 && t2.lessons[2]) { const l = t2.lessons[2]; l.change = { type: 'updated', kind: 'room', from: l.room, to: '305' }; l.room = '305'; }
+  if (t2 && t2.lessons[2]) { const l = t2.lessons[2]; const to = l.room === '305' ? '204' : '305'; l.change = { type: 'updated', kind: 'room', from: l.room, to }; l.room = to; }
   // предстоящие контрольные
   [2, 5, 9, 13].forEach((n, i) => {
     const day = days[dayKey(firstSchool(addDays(now, n)))];
     if (!day) return;
     const [subject, title] = TESTS[i];
     const lesson = day.lessons.find(l => l.subject === subject) || day.lessons[1];
-    if (lesson) { lesson.subject = subject; lesson.isTest = true; lesson.topic = title; }
+    if (!lesson) return;
+    if (lesson.subject !== subject) {   // урок заменён целиком: учитель, кабинет и задание тоже
+      const src = WEEK.flat().find(w => w[0] === subject);
+      Object.assign(lesson, { subject, teachers: [src[1]], room: src[2], homework: [], change: null });
+    }
+    lesson.isTest = true; lesson.topic = title;
   });
   const tests = [];
   for (const day of Object.values(days)) if (day.date >= today) for (const l of day.lessons) if (l.isTest) tests.push({ date: day.date, subject: l.subject, title: l.topic, number: l.number, source: 'diary' });
@@ -113,25 +122,31 @@ function buildSnapshot(now = new Date()) {
 
   const h = 3600e3;
   const mail = [
-    { id: 'd1', from: 'I. Kalniņa (darbinieks)', subject: 'Vecāku sapulce ceturtdien', date: new Date(now - h * 5).toISOString(), unread: true, preview: 'Labdien! Atgādinu, ka ceturtdien plkst. 18:00 notiks vecāku sapulce 212. kabinetā.', html: '<p>Labdien!</p><p>Atgādinu, ka ceturtdien plkst. 18:00 notiks vecāku sapulce 212. kabinetā.</p><p>Ar cieņu,<br>I. Kalniņa</p>', attachments: [], recipients: ['Demo Skolēns'] },
-    { id: 'd2', from: 'Skolas administrācija', subject: 'Ziemas brīvlaika grafiks', date: new Date(now - h * 50).toISOString(), unread: false, preview: 'Informējam par ziemas brīvlaika datumiem un skolas darba laiku brīvlaikā.', html: '<p>Informējam par ziemas brīvlaika datumiem un skolas darba laiku brīvlaikā.</p>', attachments: [{ id: 'a1', name: 'grafiks.pdf', size: 182000 }], recipients: [] },
+    { id: 'd1', from: 'I. Kalniņa (darbinieks)', subject: 'Vecāku sapulce ceturtdien', date: new Date(now - h * 5).toISOString(), unread: true, preview: 'Labdien! Atgādinu, ka ceturtdien plkst. 18:00 notiks vecāku sapulce 212. kabinetā.', html: '<p>Labdien!</p><p>Atgādinu, ka ceturtdien plkst. 18:00 notiks vecāku sapulce 212. kabinetā.</p><p>Ar cieņu,<br>I. Kalniņa</p>', attachments: [], recipients: [USER.name] },
+    { id: 'd2', from: 'Skolas administrācija', subject: 'Brīvlaika grafiks', date: new Date(now - h * 50).toISOString(), unread: false, preview: 'Informējam par brīvlaika datumiem un skolas darba laiku brīvlaikā.', html: '<p>Informējam par brīvlaika datumiem un skolas darba laiku brīvlaikā.</p>', attachments: [{ id: 'a1', name: 'grafiks.pdf', size: 182000 }], recipients: [] },
     { id: 'd3', from: 'K. Smith (darbinieks)', subject: 'Project deadline', date: new Date(now - h * 150).toISOString(), unread: false, preview: 'Hello everyone, please remember that the project is due next Friday.', html: '<p>Hello everyone,</p><p>Please remember that the project is due <strong>next Friday</strong>.</p><p>Best,<br>K. Smith</p>', attachments: [], recipients: [] },
   ];
 
+  const past = Object.values(days).filter(d => d.date < today).reduce((n, d) => n + d.lessons.length, 0);
+  const missed = Math.round(past * 0.035);
   return {
     demo: true,
     fetchedAt: now.toISOString(),
-    user: { name: 'Demo Skolēns', firstName: 'Demo', lastName: 'Skolēns', className: '9.B', school: 'Demo vidusskola', studyYear: '2026./2027.', personType: 'skolēns' },
-    periods: [],
+    user: { ...USER, studyYear: `${y}./${y + 1}.` },
+    periods: [
+      { type: 'year', name: 'Mācību gads', from: yearFrom, to: yearTo },
+      { type: 'semester', name: '1. semestris', from: yearFrom, to: `${y}-12-31` },
+      { type: 'semester', name: '2. semestris', from: `${y + 1}-01-01`, to: yearTo },
+    ],
     days,
     bells: BELL_MAP,
     tests,
     grades,
-    gradesCoverage: { from: dayKey(addDays(monday, -42)), to: dayKey(addDays(monday, 13)), yearFrom: dayKey(addDays(monday, -42)) },
-    attendance: { lessons: 412, missed: 14, justified: 12, sickness: 12, other: 0, unjustified: 2, percent: 96, justifiedDays: [], unjustifiedDays: [], excuses: [] },
+    gradesCoverage: { from: yearFrom, to: dayKey(addDays(monday, 13)), yearFrom },
+    attendance: { lessons: past, missed, justified: missed, sickness: missed, other: 0, unjustified: 0, percent: past ? Math.round((1 - missed / past) * 100) : null, justifiedDays: [], unjustifiedDays: [], excuses: [] },
     journals: [],
     news: [
-      { title: 'Ziemas brīvlaiks no 22. decembra', text: 'Skola atgādina par brīvlaika datumiem.', html: '<p>Skola atgādina par brīvlaika datumiem.</p>', date: new Date(now - h * 30).toISOString(), important: true, isNew: true, type: 'school' },
+      { title: 'Brīvlaika datumi ir zināmi', text: 'Skola atgādina par brīvlaika datumiem.', html: '<p>Skola atgādina par brīvlaika datumiem.</p>', date: new Date(now - h * 30).toISOString(), important: true, isNew: true, type: 'school' },
       { title: 'Konsultāciju grafiks', text: 'Atjaunots konsultāciju grafiks.', html: '<p>Atjaunots konsultāciju grafiks.</p>', date: new Date(now - h * 200).toISOString(), important: false, isNew: false, type: 'school' },
     ],
     mail: { available: true, folders: [], messages: mail, total: mail.length, unread: 1 },

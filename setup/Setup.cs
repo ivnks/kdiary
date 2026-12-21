@@ -29,6 +29,8 @@ static class T {
     { "sub", new[] { "неофициальный клиент e-klase", "neoficiāls e-klase klients", "unofficial e-klase client" } },
     { "install", new[] { "Установить", "Instalēt", "Install" } },
     { "desktop", new[] { "Ярлык на рабочем столе", "Saīsne uz darbvirsmas", "Desktop shortcut" } },
+    { "autostart", new[] { "Запускать вместе с Windows", "Palaist kopā ar Windows", "Start with Windows" } },
+    { "closing", new[] { "Ждём, пока закроется kDiary", "Gaidām, kad aizvērsies kDiary", "Waiting for kDiary to close" } },
     { "hint", new[] { "Программа скачается из интернета. Права администратора не нужны.", "Programma tiks lejupielādēta no interneta. Administratora tiesības nav vajadzīgas.", "The app will be downloaded from the internet. No administrator rights needed." } },
     { "check", new[] { "Ищем свежую версию", "Meklējam jaunāko versiju", "Finding the latest version" } },
     { "load", new[] { "Скачиваем: {0} из {1} МБ", "Lejupielādējam: {0} no {1} MB", "Downloading: {0} of {1} MB" } },
@@ -61,6 +63,7 @@ static class Installer {
   static string MenuLink { get { return Path.Combine(Folder(Environment.SpecialFolder.Programs), Config.Name + ".lnk"); } }
   static string DeskLink { get { return Path.Combine(Folder(Environment.SpecialFolder.DesktopDirectory), Config.Name + ".lnk"); } }
   static string RegKey { get { return @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + Config.Name; } }
+  const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
   static string Data { get { return Path.Combine(Folder(Environment.SpecialFolder.ApplicationData), Config.Name); } }
 
   static HttpWebResponse Open(string url) {
@@ -85,7 +88,22 @@ static class Installer {
   // Удаляем только папки, которые создаёт этот загрузчик: Dir, Dir.new, Dir.old
   static void Drop(string suffix) { if (Directory.Exists(Dir + suffix)) Directory.Delete(Dir + suffix, true); }
 
-  public static void Install(bool desktop, Action<string, double> step) {
+  public static bool Autostart {
+    get { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue(Config.Name) != null; }
+    set {
+      using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
+        if (value) k.SetValue(Config.Name, "\"" + Exe + "\" --autostart"); else k.DeleteValue(Config.Name, false);
+    }
+  }
+
+  // Обновление запускает сама kDiary и сразу закрывается: ей нужно несколько секунд
+  public static void WaitClosed(Action<string, double> step) {
+    step(T._("closing"), 0.01);
+    for (int i = 0; i < 100 && Running(); i++) Thread.Sleep(200);
+  }
+
+  // autostart == null: оставить как есть (обновление)
+  public static void Install(bool desktop, bool? autostart, Action<string, double> step) {
     if (Running()) throw new UserError(T._("erun"));
     step(T._("check"), 0.02);
     string zip = Path.Combine(Path.GetTempPath(), "kdiary-" + Guid.NewGuid().ToString("N") + ".zip");
@@ -95,6 +113,7 @@ static class Installer {
       step(T._("links"), 0.98);
       Link.Create(MenuLink, Exe, Dir, AppId);
       if (desktop) Link.Create(DeskLink, Exe, Dir, AppId);
+      if (autostart.HasValue) Autostart = autostart.Value;
       using (var k = Registry.CurrentUser.CreateSubKey(RegKey)) {
         k.SetValue("DisplayName", Config.Name); k.SetValue("DisplayVersion", version); k.SetValue("DisplayIcon", Exe); k.SetValue("InstallLocation", Dir);
         k.SetValue("UninstallString", "\"" + Path.Combine(Dir, "Uninstall.exe") + "\" --uninstall");
@@ -145,18 +164,21 @@ static class Installer {
       }
     }
     if (!File.Exists(Path.Combine(fresh, "kDiary.exe"))) throw new UserError(T._("ehash"));
-    File.Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(fresh, "Uninstall.exe"), true);
+    // В архиве лежит загрузчик той же версии, что и программа. Копируем себя, только если его нет.
+    string helper = Path.Combine(fresh, "Uninstall.exe");
+    if (!File.Exists(helper)) File.Copy(Assembly.GetExecutingAssembly().Location, helper);
     if (Directory.Exists(Dir)) { Drop(".old"); Directory.Move(Dir, old); }
     try { Directory.Move(fresh, Dir); } catch { if (Directory.Exists(old)) Directory.Move(old, Dir); throw; }
     try { Drop(".old"); } catch { }
   }
 
-  public static void Launch() { Process.Start(new ProcessStartInfo(Exe) { WorkingDirectory = Dir, UseShellExecute = true }); }
+  public static void Launch() { if (File.Exists(Exe)) Process.Start(new ProcessStartInfo(Exe) { WorkingDirectory = Dir, UseShellExecute = true }); }
 
   public static void Uninstall(bool wipe) {
     if (Running()) throw new UserError(T._("erun"));
     Drop(".new"); Drop(".old"); Drop("");
     foreach (var l in new[] { MenuLink, DeskLink }) if (File.Exists(l)) File.Delete(l);
+    Autostart = false;
     Registry.CurrentUser.DeleteSubKeyTree(RegKey, false);
     if (wipe && Directory.Exists(Data)) Directory.Delete(Data, true);
   }
@@ -194,17 +216,20 @@ static class Link {
 static class Program {
   [STAThread] static void Main(string[] args) {
     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;   // TLS 1.2
-    bool remove = args.Contains("--uninstall"), moved = args.Contains("--moved");
+    bool remove = args.Contains("--uninstall"), update = args.Contains("--update"), moved = args.Contains("--moved");
+    string lang = args.FirstOrDefault(a => a.StartsWith("--lang="));
+    int li = Array.IndexOf(new[] { "ru", "lv", "en" }, (lang ?? "").Replace("--lang=", ""));
+    if (li >= 0) T.Lang = li;
     string self = Assembly.GetExecutingAssembly().Location;
-    // Удаление запускается из временной копии: работающий файл нельзя стереть вместе с папкой
-    if (remove && !moved) {
-      string copy = Path.Combine(Path.GetTempPath(), "kdiary-uninstall-" + Guid.NewGuid().ToString("N") + ".exe");
+    // Удаление и обновление запускаются из временной копии: работающий файл нельзя стереть вместе с папкой
+    if ((remove || update) && !moved) {
+      string copy = Path.Combine(Path.GetTempPath(), "kdiary-setup-" + Guid.NewGuid().ToString("N") + ".exe");
       File.Copy(self, copy);
-      Process.Start(new ProcessStartInfo(copy, "--uninstall --moved") { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+      Process.Start(new ProcessStartInfo(copy, (remove ? "--uninstall" : "--update") + " --moved" + (li >= 0 ? " " + lang : "")) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
       return;
     }
     if (moved) Thread.Sleep(400);
-    var w = new SetupWindow(remove);
+    var w = new SetupWindow(remove, update);
     Config.Hook(w);
     new Application().Run(w);
     if (moved) Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + self + "\"") { CreateNoWindow = true, UseShellExecute = false });

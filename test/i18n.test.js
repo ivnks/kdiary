@@ -19,7 +19,7 @@ test('весь текст интерфейса есть в словаре', asyn
   const { STRINGS, PLURALS } = await load('strings.js');
   const keys = new Set(STRINGS.map(s => s[0])), missing = [];
   for (const f of files(JS)) {
-    if (/(strings|i18n|test-hooks)\.js$/.test(f)) continue;
+    if (/(strings|i18n|changelog|test-hooks)\.js$/.test(f)) continue;
     let src = strip(fs.readFileSync(f, 'utf8'));
     src = src.replace(/plural\([^']*'([^']+)',\s*'[^']+',\s*'[^']+'\)/g, (_m, one) => { if (!PLURALS[one]) missing.push('plural: ' + one); return ''; });
     for (const run of src.replace(/\{(\d)\}/g, '\u0001$1\u0002').split(/[<>"'`{}$\n]/)) {
@@ -39,6 +39,17 @@ test('словари без пропусков, повторов и потеря
       assert.equal(marks(s), marks(ru), ru);
     }
   }
+});
+
+test('список изменений: есть текущая версия, языки совпадают', async () => {
+  const { CHANGELOG, since } = await load('changelog.js');
+  assert.equal(CHANGELOG[0].version, require('../package.json').version);
+  for (const c of CHANGELOG) {
+    assert.ok(c.ru.length === c.lv.length && c.ru.length === c.en.length, c.version);
+    for (const s of [...c.lv, ...c.en]) assert.ok(!CYR.test(s), s);
+  }
+  assert.deepEqual(since('0.2.0').map(c => c.version), CHANGELOG.slice(0, -1).map(c => c.version));
+  assert.equal(since(null).length, CHANGELOG.length);
 });
 
 test('сообщения главного процесса переводятся', async () => {

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, protocol, net, shell, Menu, powerMonitor, session, screen, Notification, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, net, shell, Menu, powerMonitor, session, screen, Notification, Tray, nativeImage, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -11,6 +11,7 @@ const { EKlaseClient } = require('./eklase/client');
 const { AutoLogin } = require('./eklase/autologin');
 const demo = require('./demo');
 const notify = require('./notify');
+const updater = require('./updater');
 const { t, setLang } = require('./i18n');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -19,6 +20,7 @@ const ASSETS = path.join(ROOT, 'assets');
 const ORIGIN = 'app://kdiary';
 const IS_MAC = process.platform === 'darwin';
 const SHOTS = process.argv.includes('--shots');
+const AUTOSTART = process.argv.includes('--autostart');   // запущен вместе с Windows
 
 // Без этого идентификатора Windows не показывает уведомления
 if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'lv.kdiary.app' : process.execPath);
@@ -114,8 +116,29 @@ const chrome = () => CHROME[store.getSettings().theme] || CHROME.graphite;
 function applyChrome() {
   if (!mainWin || mainWin.isDestroyed()) return;
   mainWin.setBackgroundColor(chrome().bg);
-  if (!IS_MAC) mainWin.setTitleBarOverlay({ color: '#00000000', symbolColor: chrome().symbol, height: 48 });
+  if (!IS_MAC) mainWin.setTitleBarOverlay({ color: '#00000000', symbolColor: chrome().symbol, height: Math.round(48 * zoom()) });
 }
+
+// Размер текста: масштаб всего интерфейса, чтобы кнопки и карточки росли вместе с буквами
+const ZOOM = { small: 0.9, normal: 1, large: 1.15, xlarge: 1.3 };
+const zoom = () => ZOOM[store.getSettings().textSize] || 1;
+function minSize() {
+  const a = screen.getPrimaryDisplay().workAreaSize, z = Math.max(1, zoom());
+  return [Math.min(a.width, Math.round(940 * z)), Math.min(a.height, Math.round(620 * z))];
+}
+function applyZoom() {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  mainWin.webContents.setZoomFactor(zoom());
+  mainWin.setMinimumSize(...minSize());
+  const [w, h] = mainWin.getSize(), [mw, mh] = minSize();
+  if (!mainWin.isMaximized() && (w < mw || h < mh)) mainWin.setSize(Math.max(w, mw), Math.max(h, mh));
+}
+
+// ---------------- Запуск вместе с Windows ----------------
+// Запись «kDiary» в HKCU\...\Run: её же создаёт загрузчик, если при установке поставить галочку
+const RUN = { name: 'kDiary', path: process.execPath, args: ['--autostart'] };
+const canAutostart = () => process.platform === 'win32' && app.isPackaged;
+const autostartOn = () => canAutostart() && app.getLoginItemSettings(RUN).launchItems.some(i => i.name === RUN.name && i.enabled);
 
 function baseWebPreferences(preload) {
   return { preload: path.join(__dirname, '..', 'preload', preload), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false, devTools: !app.isPackaged };
@@ -125,7 +148,7 @@ function createSplash() {
   splashWin = new BrowserWindow({
     width: 620, height: 400, frame: false, resizable: false, center: true, show: false, transparent: false,
     backgroundColor: chrome().bg, skipTaskbar: false, title: 'kDiary',
-    webPreferences: baseWebPreferences('splash.js'),
+    webPreferences: { ...baseWebPreferences('splash.js'), zoomFactor: 1 },
   });
   splashWin.loadURL(ORIGIN + '/splash.html?theme=' + store.getSettings().theme + '&lang=' + store.getSettings().lang);
   splashWin.once('ready-to-show', () => splashWin.show());
@@ -135,16 +158,17 @@ function createSplash() {
 function createMain() {
   const saved = store.getWindowState();
   const opts = {
-    width: 1280, height: 820, minWidth: 940, minHeight: 620, show: false, title: 'kDiary', icon: path.join(ASSETS, 'icon.png'),
+    width: 1280, height: 820, minWidth: minSize()[0], minHeight: minSize()[1], show: false, title: 'kDiary', icon: path.join(ASSETS, 'icon.png'),
     backgroundColor: chrome().bg,
-    webPreferences: baseWebPreferences('preload.js'),
+    webPreferences: { ...baseWebPreferences('preload.js'), zoomFactor: zoom() },
   };
   if (saved && saved.width && validBounds(saved)) Object.assign(opts, { x: saved.x, y: saved.y, width: saved.width, height: saved.height });
   if (IS_MAC) Object.assign(opts, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 } });
-  else Object.assign(opts, { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: chrome().symbol, height: 48 } });
+  else Object.assign(opts, { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: chrome().symbol, height: Math.round(48 * zoom()) } });
   mainWin = new BrowserWindow(opts);
   if (saved && saved.maximized) mainWin.maximize();
   mainWin.loadURL(ORIGIN + '/index.html?theme=' + store.getSettings().theme + '&lang=' + store.getSettings().lang + (SHOTS ? '&shots=1' : ''));
+  mainWin.webContents.on('did-finish-load', applyZoom);
   mainWin.once('ready-to-show', () => {
     mainWin.show();
     if (splashWin) setTimeout(() => splashWin && splashWin.close(), 150);
@@ -191,7 +215,7 @@ function updateTray() {
   tray.setToolTip('kDiary');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: t('Открыть kDiary'), click: () => showMain() },
-    { label: t('Обновить сейчас'), click: () => { if (mode === 'eklase') client.sync().catch(() => {}); } },
+    { label: t('Обновить сейчас'), click: () => { if (mode === 'eklase') client.sync().catch(() => {}); else showMain(); } },
     { type: 'separator' },
     { label: t('Выйти'), click: () => app.quit() },
   ]));
@@ -246,9 +270,11 @@ client.on('status', st => { lastStatus = st; send('sync:status', st); sendSplash
 client.on('data', () => { if (mode === 'eklase') pushData(); });
 client.on('grades-progress', p => send('grades:progress', p));
 
-let expiredNotified = false;
+let expiredNotified = false, endReason = null;
 function onExpired() {
-  if (!expiredNotified && mainWin && !mainWin.isVisible() && store.getSettings().notify) {
+  // Без входа обращаться к e-klase незачем: автообновление ждёт, пока пользователь войдёт снова
+  if (mode === 'eklase') { mode = 'none'; endReason = loginInfo().paused ? 'autofail' : 'expired'; }
+  if (!expiredNotified && (mainWin ? !mainWin.isVisible() : !splashWin) && store.getSettings().notify) {
     expiredNotified = true;
     showNotification({ title: t('Нужно войти в e-klase'), body: t('Сессия истекла, новые данные не загружаются.') });
   }
@@ -319,17 +345,45 @@ function registerIpc() {
     const r = SHOTS ? { route: 'app' } : await boot();
     return {
       route: mode === 'none' ? 'login' : r.route,
-      reason: r.reason || null, offline: !!r.offline, error: r.error || null,
+      reason: r.reason || endReason, offline: !!r.offline, error: r.error || null,
       snapshot: currentSnapshot(), status: lastStatus, settings: store.getSettings(),
       homeworkDone: store.getHomeworkDone(),
       platform: process.platform, version: app.getVersion(), encryption: store.canEncrypt(), login: loginInfo(),
+      update: updater.available(), whatsNew, autostart: { available: canAutostart(), on: autostartOn() },
     };
+  });
+  handle('whatsnew:seen', () => { whatsNew = null; store.setSeenVersion(app.getVersion()); });
+  handle('update:install', async () => {
+    const started = await updater.install(store.getSettings().lang);
+    if (started) setTimeout(() => app.quit(), 300);
+    return { ok: started };
+  });
+  handle('autostart:set', (_e, on) => {
+    if (!canAutostart()) return false;
+    app.setLoginItemSettings({ ...RUN, openAtLogin: !!on, enabled: !!on });
+    return autostartOn();
+  });
+
+  // Картинки «Поделиться»: рисует интерфейс, сюда приходит готовый PNG
+  const png = bytes => {
+    const b = Buffer.from(bytes);
+    if (b.length > 30e6 || b.readUInt32BE(0) !== 0x89504e47) throw new Error('bad image');
+    return b;
+  };
+  handle('image:copy', (_e, bytes) => { clipboard.writeImage(nativeImage.createFromBuffer(png(bytes))); return { ok: true }; });
+  handle('image:save', async (_e, bytes, name) => {
+    const b = png(bytes), file = String(name).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80) || 'kDiary';
+    const r = await dialog.showSaveDialog(mainWin, { defaultPath: path.join(app.getPath('pictures'), file + '.png'), filters: [{ name: 'PNG', extensions: ['png'] }] });
+    if (r.canceled || !r.filePath) return { ok: false };
+    await fs.promises.writeFile(r.filePath, b);
+    return { ok: true };
   });
 
   handle('settings:set', (_e, patch) => {
     const s = store.setSettings(patch);
     scheduleRefresh();
-    if (patch && 'theme' in patch) applyChrome();
+    if (patch && ('theme' in patch || 'textSize' in patch)) applyChrome();
+    if (patch && 'textSize' in patch) applyZoom();
     if (patch && 'lang' in patch) { setLang(s.lang); setupMenu(); if (tray) { tray.destroy(); tray = null; } }
     if (patch && ('tray' in patch || 'lang' in patch)) updateTray();
     return s;
@@ -340,6 +394,7 @@ function registerIpc() {
     const r = await eSession.interactiveLogin(mainWin);
     if (!r.ok) return r;
     mode = 'eklase'; demoSnapshot = null;
+    const before = client.raw;   // если загрузка сорвётся, сохранённый дневник не пропадёт
     client.clear();
     try {
       await client.sync();
@@ -348,6 +403,7 @@ function registerIpc() {
     } catch (e) {
       if (client.hasData()) return { ok: true, snapshot: currentSnapshot(), warning: e.message };
       mode = 'none';
+      if (before.fetchedAt) { client.raw = before; client._save(); }
       return { ok: false, error: e.message, code: e.code };
     }
   });
@@ -497,7 +553,11 @@ async function runShots() {
 }
 
 // ---------------- Жизненный цикл ----------------
+let whatsNew = null;   // с какой версии обновились: интерфейс покажет список изменений
 app.whenReady().then(() => {
+  const seen = store.getSeenVersion();
+  if (!seen) store.setSeenVersion(app.getVersion());
+  else if (updater.newer(app.getVersion(), seen)) whatsNew = seen;
   setLang(store.getSettings().lang);
   registerProtocol();
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(false));
@@ -505,7 +565,9 @@ app.whenReady().then(() => {
   registerIpc();
   setupMenu();
   updateTray();
-  createSplash();
+  // С автозапуском заставка не нужна: программа тихо ждёт в трее
+  if (AUTOSTART && tray) boot(); else createSplash();
+  if (!SHOTS) updater.start(() => store.getSettings().updates, v => send('update:available', v));
   // напоминание о контрольной зависит от времени, а не только от новых данных
   setInterval(() => { if (mode === 'eklase') checkNews(currentSnapshot()); }, 10 * 60e3);
   if (!SHOTS) boot().then(() => scheduleRefresh());
@@ -516,7 +578,7 @@ app.whenReady().then(() => {
 });
 
 app.on('second-instance', () => {
-  if (mainWin) showMain(); else if (splashWin) splashWin.focus();
+  if (splashWin && !mainWin) splashWin.focus(); else showMain();
 });
 
 app.on('window-all-closed', () => {

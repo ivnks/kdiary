@@ -2,13 +2,15 @@
 import { html, raw, mount, $, on } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { DotMatrix } from '../lib/dotmatrix.js';
-import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows } from '../lib/ui.js';
+import { empty, hydrate, grade, seg, placeSegThumbs, skeletonRows, toggleRow } from '../lib/ui.js';
 import { sanitize } from '../lib/sanitize.js';
 import { todayKey, parseKey, tr, WEEKDAYS, WEEKDAYS_SHORT, MONTHS_SHORT, cap, relDay, daysBetween, greeting, firstName, fmtAgo, average, fmtAvg, plural, pad, dayKey, addDays } from '../lib/format.js';
 import { dm, withYear, low } from '../lib/i18n.js';
 import { hasLessons, nextSchoolDay, lessonTime, dayProgress, homeworkFor, schoolLessons } from './common.js';
 
 let el = null, ctx = null, clock = null, secs = null, timer = null, tab = null, lastDay = null, ro = null;
+const openNews = new Set();   // раскрытые новости остаются открытыми после обновления данных
+const newsKey = n => (n.date || '') + n.title;
 
 export function render(root, c) {
   el = root; ctx = c;
@@ -32,7 +34,8 @@ export function update(c, why) {
     drawNow();
     return;
   }
-  if (why === 'data' || why === 'status') draw();
+  if (why === 'data') draw();
+  if (why === 'status' && el) { mount($('.banners', el), ctx.banners()); drawNow(); }
 }
 
 function data() {
@@ -124,13 +127,13 @@ function draw() {
 
   on(el, 'click', '.seg[data-seg=day] button', (_e, b) => { tab = b.dataset.v; draw(); });
   on(el, 'click', '[data-hw]', (_e, row) => {
-    const done = !row.classList.contains('done');
-    row.classList.toggle('done', done);
+    const done = toggleRow(row);
+    if (done === null) return;
     ctx.toggleHomework(row.dataset.hw, done).then(updateHwCount);
     updateHwCount();
   });
   on(el, 'click', '[data-go]', (_e, b) => ctx.go(b.dataset.go));
-  on(el, 'click', '[data-news]', (_e, b) => b.classList.toggle('open'));
+  on(el, 'click', '[data-news]', (e, b) => { if (b.classList.contains('open') && e.target.closest('.news-body')) return; const k = b.dataset.news; b.classList.toggle('open'); if (!openNews.delete(k)) openNews.add(k); });
   on(el, 'click', '.rich a[data-href]', (e, a) => { e.stopPropagation(); window.kd.openExternal(a.dataset.href); });
 }
 
@@ -227,7 +230,6 @@ function schedule(day, bells, k) {
     if (l.isBreak) return html`<li class="tl-break rise" style="--i:${i}"><span>${l.subject.toLowerCase()}</span></li>`;
     const t = lessonTime(bells, l);
     const cur = p && p.current && p.current.lesson === l;
-    const past = p && t && (p.after || (p.current ? false : false)) ;
     return html`<li class="tl-item rise ${cur ? 'cur' : ''} ${l.change ? 'changed' : ''}" style="--i:${i}">
       <div class="tl-num mono">${l.number != null ? l.number : '·'}</div>
       <div class="tl-main">
@@ -304,7 +306,7 @@ function recentGrades(list) {
 function news(list) {
   if (!list.length) return empty({ picto: 'inbox', title: tr('Новостей нет'), text: tr('Школа пока ничего не опубликовала.') });
   return html`<div class="news-list">${list.slice(0, 5).map((n, i) => html`
-    <div class="news-item rise" style="--i:${i}" data-news>
+    <div class="news-item rise ${openNews.has(newsKey(n)) ? 'open' : ''}" style="--i:${i}" data-news="${newsKey(n)}">
       <div class="news-head">${n.important ? html`<span class="chip red">важно</span>` : ''}<span class="news-title">${n.title}</span><span class="grow"></span><span class="faint mono">${n.date ? fmtShort(n.date) : ''}</span></div>
       <div class="news-body rich selectable">${raw(sanitize(n.html))}</div>
     </div>`)}</div>`;
