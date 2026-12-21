@@ -1,7 +1,7 @@
 {
   "name": "kdiary",
   "productName": "kDiary",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "kDiary - неофициальный клиент дневника на базе e-klase",
   "main": "src/main/main.js",
   "private": true,

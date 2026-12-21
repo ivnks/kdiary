@@ -1,6 +1,10 @@
 // Список изменений, новые версии сверху. Показывается после обновления и из настроек («О программе»).
 // Для каждой версии нужны все три языка с одинаковым числом пунктов (test/i18n.test.js).
 export const CHANGELOG = [
+  { version: '0.3.1', date: '2026-12-21',
+    ru: ['В трее kDiary занимает меньше памяти: спрятанное окно через три минуты выгружается. Уведомления приходят как раньше.'],
+    lv: ['Fonā kDiary aizņem mazāk atmiņas: paslēptais logs pēc trim minūtēm tiek aizvērts pilnībā. Paziņojumi pienāk tāpat kā iepriekš.'],
+    en: ['kDiary uses less memory in the tray: a hidden window is unloaded after three minutes. Notifications arrive as before.'] },
   { version: '0.3.0', date: '2026-12-21',
     ru: [
       'kDiary обновляется сам: когда выйдет новая версия, вверху появится кнопка «Обновить программу».',

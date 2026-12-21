@@ -155,7 +155,18 @@ function createSplash() {
   splashWin.on('closed', () => { splashWin = null; });
 }
 
+// Спрятанное в трей окно через несколько минут выгружается, чтобы не занимать память.
+// Проверка дневника и уведомления работают в главном процессе и продолжаются без него.
+const UNLOAD_MS = (!app.isPackaged && Number(process.env.KDIARY_UNLOAD_MS)) || 3 * 60e3;
+let unloadTimer = null, unloaded = false, startView = null, inits = 0;
+function unloadMain() {
+  if (!mainWin || mainWin.isDestroyed() || mainWin.isVisible() || !tray || mode !== 'eklase') return;
+  unloaded = true;
+  mainWin.destroy();
+}
+
 function createMain() {
+  unloaded = false;
   const saved = store.getWindowState();
   const opts = {
     width: 1280, height: 820, minWidth: minSize()[0], minHeight: minSize()[1], show: false, title: 'kDiary', icon: path.join(ASSETS, 'icon.png'),
@@ -192,14 +203,18 @@ function createMain() {
   });
   mainWin.on('closed', () => {
     mainWin = null;
+    clearTimeout(unloadTimer);
+    if (unloaded) return;
     // Скрытое окно e-klase тоже считается окном, поэтому выходим явно
     if (!IS_MAC) app.quit();
   });
   mainWin.on('focus', () => maybeRefresh('focus'));
+  mainWin.on('hide', () => { clearTimeout(unloadTimer); unloadTimer = setTimeout(unloadMain, UNLOAD_MS); });
+  mainWin.on('show', () => clearTimeout(unloadTimer));
 }
 
 function showMain(view) {
-  if (!mainWin) { if (!splashWin) createMain(); return; }
+  if (!mainWin) { if (!splashWin) { startView = view || null; createMain(); } return; }
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show(); mainWin.focus();
   if (view) send('nav:go', view);
@@ -342,9 +357,12 @@ function registerIpc() {
   });
 
   handle('app:init', async () => {
-    const r = SHOTS ? { route: 'app' } : await boot();
+    const boots = SHOTS ? { route: 'app' } : await boot();
+    // Итог запуска важен только первому окну. Созданное заново берёт текущее состояние.
+    const first = inits++ === 0, r = first ? boots : {}, view = startView;
+    startView = null;
     return {
-      route: mode === 'none' ? 'login' : r.route,
+      first, view, route: mode === 'none' ? 'login' : 'app',
       reason: r.reason || endReason, offline: !!r.offline, error: r.error || null,
       snapshot: currentSnapshot(), status: lastStatus, settings: store.getSettings(),
       homeworkDone: store.getHomeworkDone(),
@@ -583,7 +601,7 @@ app.on('second-instance', () => {
 
 app.on('window-all-closed', () => {
   // На macOS приложение остаётся в доке, как принято на этой платформе
-  if (!IS_MAC) app.quit();
+  if (!IS_MAC && !unloaded) app.quit();
 });
 
 // Перед выходом сохраняем актуальное состояние входа (сайт мог обновить токены)

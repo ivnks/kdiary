@@ -309,8 +309,9 @@ async function start() {
     route: init.route === 'app' && init.snapshot ? 'app' : 'login',
     loginReason: init.reason, login: init.login, autostart: init.autostart || { available: false, on: false },
   });
+  if (init.view && VIEWS[init.view]) setState({ view: init.view });   // окно открыли щелчком по уведомлению
   render();
-  const synced = state.route === 'app' && !init.offline ? syncOnOpen() : null;
+  const synced = init.first && state.route === 'app' && !init.offline ? syncOnOpen() : null;
   showUpdate(init.update);
   if (init.whatsNew) Promise.resolve(synced).then(() => { window.kd.whatsNewSeen(); showWhatsNew(init.whatsNew); });
   if (init.route === 'app' && init.offline) toast(tr('Нет связи с e-klase. Показаны сохранённые данные.'), 'err', 4000);
