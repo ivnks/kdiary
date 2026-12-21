@@ -25,6 +25,16 @@ export function showUpdate(v) {
   };
 }
 
+// Сервер kDiary не отвечает. Закрытая плашка вернётся только при следующем сбое.
+let down = null, closed = false;
+export function showServer(v) {
+  if (!v) { if (down) down.remove(); down = null; closed = false; return; }
+  if (closed) return;
+  if (!down) { down = document.createElement('div'); down.className = 'update-pill server-pill'; down.setAttribute('role', 'status'); document.body.appendChild(down); }
+  mount(down, html`${icon('alert', 'sm')}<span><b>Сервер kDiary временно недоступен.</b> Некоторые функции могут быть отключены.</span><button class="btn icon sm quiet" data-hide title="Закрыть">${icon('x', 'sm')}</button>`);
+  $('[data-hide]', down).onclick = () => { down.remove(); down = null; closed = true; };
+}
+
 export function showWhatsNew(from, onClose) {
   const list = since(from);
   if (!list.length) { if (onClose) onClose(); return; }

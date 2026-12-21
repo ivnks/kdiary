@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   homeCards: 'sched,hw,tests,grades,news', // порядок карточек главной, минус перед именем скрывает
   textSize: 'normal',  // размер текста, см. ZOOM в main.js
   updates: true,       // проверять новую версию на GitHub
+  stats: true,         // безымянная статистика, см. server.js
   diagnostics: false,  // сохранять сырые ответы e-klase для отладки (только локально)
 });
 
@@ -200,10 +201,14 @@ function getSeenVersion() {
 }
 function setSeenVersion(seen) { try { writeAtomic(file('version.json'), JSON.stringify({ seen })); } catch {} }
 
+// Посчитан ли этот компьютер в статистике и за какой день (server.js)
+function getCounted() { try { return JSON.parse(fs.readFileSync(file('counted.json'), 'utf8')); } catch { return null; } }
+function setCounted(c) { try { writeAtomic(file('counted.json'), JSON.stringify(c)); } catch {} }
+
 const diagnosticsDir = () => path.join(dir(), 'diagnostics');
 
 module.exports = {
-  getSeenVersion, setSeenVersion, loadPin, savePin,
+  getCounted, setCounted, getSeenVersion, setSeenVersion, loadPin, savePin,
   getNotified, setNotified, getLogin, setLogin, clearLogin,
   DEFAULT_SETTINGS, getSettings, setSettings,
   getWindowState, setWindowState,

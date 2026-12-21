@@ -14,6 +14,7 @@ const demo = require('./demo');
 const notify = require('./notify');
 const updater = require('./updater');
 const report = require('./report');
+const server = require('./server');
 const { Lock } = require('./lock');
 const { t, setLang } = require('./i18n');
 
@@ -115,6 +116,21 @@ const versions = () => ({
   [IS_MAC ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux']: IS_MAC ? process.getSystemVersion() : `${os.version().replace(/^Windows /, '')} (${os.release()})`,
 });
 let shownReport = '';
+
+// Сервер kDiary: плашка, если он недоступен, и безымянная статистика. Запуск из исходников не считается.
+let link = null;
+function startLink() {
+  const url = server.address();
+  if (!url || SHOTS) return;
+  const names = { win32: () => 'Windows ' + (Number(os.release().split('.')[2]) >= 22000 ? 11 : 10), darwin: () => 'macOS ' + process.getSystemVersion().split('.')[0] };
+  link = new server.Server({
+    url, fetch: (u, o) => net.fetch(u, o), online: () => net.isOnline(), load: store.getCounted, save: store.setCounted,
+    stats: () => store.getSettings().stats && (app.isPackaged || !!process.env.KDIARY_SERVER_URL),
+    info: () => ({ v: app.getVersion(), os: (names[process.platform] || (() => 'Linux'))(), lang: store.getSettings().lang, open: !!mainWin && !mainWin.isDestroyed() && mainWin.isVisible() }),
+    onChange: down => send('server:down', down),
+  });
+  link.start((!app.isPackaged && Number(process.env.KDIARY_SERVER_SPEED)) || 1);
+}
 
 // ---------------- PIN-код ----------------
 // Пока программа заблокирована, главный процесс не отдаёт интерфейсу данные дневника.
@@ -396,7 +412,7 @@ function registerIpc() {
       reason: r.reason || endReason, offline: !!r.offline, error: r.error || null,
       snapshot: currentSnapshot(), status: lastStatus, settings: store.getSettings(),
       homeworkDone: store.getHomeworkDone(),
-      platform: process.platform, version: app.getVersion(), versions: versions(), reportOnline: report.online(), encryption: store.canEncrypt(), login: loginInfo(), lock: lockInfo(),
+      platform: process.platform, version: app.getVersion(), versions: versions(), reportOnline: report.online(), serverDown: !!link && link.down, encryption: store.canEncrypt(), login: loginInfo(), lock: lockInfo(),
       update: updater.available(), whatsNew, autostart: { available: canAutostart(), on: autostartOn() },
     };
   });
@@ -645,6 +661,7 @@ app.whenReady().then(() => {
   // С автозапуском заставка не нужна: программа тихо ждёт в трее
   if (AUTOSTART && tray) boot(); else createSplash();
   if (!SHOTS) updater.start(() => store.getSettings().updates, v => send('update:available', v));
+  startLink();
   // напоминание о контрольной зависит от времени, а не только от новых данных
   setInterval(() => { if (mode === 'eklase') checkNews(snapshotNow()); }, 10 * 60e3);
   if (!SHOTS) boot().then(() => scheduleRefresh());

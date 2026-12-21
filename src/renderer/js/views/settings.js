@@ -98,7 +98,7 @@ const NAV = [['account', 'Аккаунт', 'user'], ['login', 'Автовход'
 
 function draw() {
   if (!el) return;
-  const s = ctx.state.settings, snap = ctx.state.snapshot || {}, user = snap.user || {};
+  const s0 = ctx.state, s = s0.settings, snap = ctx.state.snapshot || {}, user = snap.user || {};
   const demo = !!snap.demo;
   const scroll = el.scrollTop;
   drawnFor = accountKey();
@@ -173,6 +173,7 @@ function draw() {
           <div class="card set-card rise" style="--i:${i++}">
             ${ctx.state.autostart.available ? html`<div class="set-row"><div class="grow"><b>Запускать вместе с Windows</b><span>kDiary тихо откроется в трее и будет присылать уведомления. Если работа в трее выключена, откроется окно.</span></div><button class="switch" role="switch" aria-checked="${String(ctx.state.autostart.on)}" aria-label="Запускать вместе с Windows" data-autostart></button></div>` : ''}
             <div class="set-row"><div class="grow"><b>Проверять обновления</b><span>Раз в несколько часов kDiary узнаёт на GitHub номер последней версии. Ваши данные при этом не отправляются.</span></div><button class="switch" role="switch" aria-checked="${String(s.updates)}" aria-label="Проверять обновления" data-key="updates"></button></div>
+            <div class="set-row"><div class="grow"><b>Безымянная статистика</b><span>Помогает понять, сколько людей пользуется kDiary. Отправляются только версия программы, система, язык и открыто ли окно. Имя, школа и данные дневника не отправляются.</span></div><button class="switch" role="switch" aria-checked="${String(s.stats)}" aria-label="Безымянная статистика" data-key="stats"></button></div>
           </div>
         </section>
 
@@ -183,8 +184,8 @@ function draw() {
               ${seg('refresh', [['0', tr('Выкл')], ['10', tr('10 мин')], ['15', tr('15 мин')], ['30', tr('30 мин')], ['60', tr('1 час')]], String(s.refreshMinutes))}</div>
             <div class="set-row"><div class="grow"><b>Последнее обновление</b><span id="setFetched">${fetchedText()}</span></div>
               <button class="btn ghost" data-full>${icon('refresh', 'sm')}Обновить всё</button></div>
-            <div class="set-row"><div class="grow"><b>Сообщить о проблеме</b><span>Напишите, что случилось. К сообщению добавится короткий отчёт без личных данных, вы увидите его целиком.</span></div>
-              <button class="btn ghost" data-report>${icon('flag', 'sm')}Сообщить</button></div>
+            <div class="set-row"><div class="grow"><b>Сообщить о проблеме</b><span>Напишите, что случилось. К сообщению добавится короткий отчёт без личных данных, вы увидите его целиком.</span><span class="set-warn" data-report-down ${s0.serverDown ? '' : 'hidden'}>Сервер kDiary временно недоступен. Попробуйте позже.</span></div>
+              <button class="btn ghost" data-report ${s0.serverDown ? 'disabled' : ''}>${icon('flag', 'sm')}Сообщить</button></div>
             ${demo ? '' : html`<div class="set-row"><div class="grow"><b>Диагностический отчёт</b><span>Сохраняет данные, полученные из e-klase, в локальный файл, чтобы разобраться с ошибкой. Файл никуда не отправляется. Токены входа в него не попадают.</span></div>
               <button class="btn ghost" data-diag>${icon('download', 'sm')}Сохранить</button></div>`}
           </div>

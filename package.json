@@ -1,13 +1,13 @@
 {
   "name": "kdiary",
   "productName": "kDiary",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "kDiary - неофициальный клиент дневника на базе e-klase",
   "main": "src/main/main.js",
   "private": true,
   "license": "UNLICENSED",
   "repository": "https://github.com/ivnks/kdiary",
-  "reportUrl": "https://kdiary.ivenik.site",
+  "serverUrl": "https://kdiary.ivenik.site",
   "scripts": {
     "start": "electron .",
     "research": "electron tools/research.js",

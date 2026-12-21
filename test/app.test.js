@@ -124,3 +124,28 @@ test('живой фон: солнце над Ригой', async () => {
     }
   }
 });
+
+test('сервер: статистика без имени, плашка после двух сбоев', async () => {
+  const { Server } = require('../src/main/server');
+  let disk = null, on = true, net = true, answer = 200; const sent = [], seen = [];
+  const s = new Server({
+    url: 'x', online: () => net, stats: () => on, load: () => disk, save: v => { disk = v; }, onChange: v => seen.push(v),
+    info: () => ({ v: '1.0.0', os: 'Windows 11', lang: 'lv', open: true }),
+    fetch: async (u, o) => { sent.push([u, o.body && JSON.parse(o.body)]); if (answer === 0) throw new Error('x'); return { ok: answer === 200, status: answer, json: async () => ({ ok: true }) }; },
+  });
+  const t = new Date(2027, 0, 5, 12);
+  s.born = +t;
+  await s.check(t); assert.deepEqual(sent.pop(), ['x/health', undefined]);       // первую минуту ничего не уходит
+  await s.check(new Date(+t + 61e3));
+  const [u, b] = sent.pop();
+  assert.equal(u, 'x/ping');
+  assert.deepEqual(Object.keys(b).sort(), ['day', 'first', 'lang', 'launch', 'open', 'os', 's', 'v']);
+  assert.ok(b.launch && b.first && b.day && !JSON.stringify(disk).includes(b.s));   // номер на диск не попадает
+  await s.check(new Date(+t + 120e3)); assert.ok(!sent.at(-1)[1].launch && !sent.at(-1)[1].first && !sent.at(-1)[1].day);
+  await s.check(new Date(+t + 86400e3)); assert.ok(!sent.at(-1)[1].first && sent.at(-1)[1].day);
+  on = false; await s.check(new Date(+t + 2 * 86400e3)); assert.equal(sent.at(-1)[0], 'x/health');
+  answer = 502; await s.check(); assert.deepEqual(seen, []); await s.check(); assert.deepEqual(seen, [true]);
+  net = false; await s.check(); assert.deepEqual(seen, [true, false]);            // нет интернета: плашка не о том
+  net = true; answer = 0; await s.check(); await s.check(); answer = 200; await s.check(); assert.deepEqual(seen, [true, false, true, false]);
+  answer = 429; await s.check(); await s.check(); assert.equal(seen.length, 4);
+});

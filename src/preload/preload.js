@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('kd', {
   copyText: text => ipcRenderer.invoke('text:copy', String(text)),
   onLock: on('lock'),
   onUpdate: on('update:available'),
+  onServer: on('server:down'),
   onNavigate: on('nav:go'),
   onData: on('data:update'),
   onStatus: on('sync:status'),

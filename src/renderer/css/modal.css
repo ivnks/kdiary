@@ -42,6 +42,10 @@
 .update-pill { position: fixed; z-index: 40; top: 6px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 5px 0 14px; border-radius: var(--r-pill); background: var(--surface-3); box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--accent-line); font-size: var(--fs-13); font-weight: 600; white-space: nowrap; -webkit-app-region: no-drag; animation: pillIn .5s var(--ease-out) both; }
 .update-pill > .i { color: var(--accent-2); }
 .update-pill .btn { border-radius: var(--r-pill); }
+.server-pill { background: color-mix(in srgb, var(--red) 16%, var(--surface-3)); box-shadow: var(--shadow-pop), inset 0 0 0 1px rgb(var(--red-rgb) / .5); font-weight: 500; }
+.server-pill > .i { color: var(--red-2); }
+.server-pill b { font-weight: 650; }
+.update-pill:not(.server-pill) ~ .server-pill, .server-pill ~ .update-pill { top: 52px; }
 @keyframes pillIn { from { opacity: 0; transform: translate(-50%, -14px); } }
 
 /* Отчёт о проблеме и настройка главной */

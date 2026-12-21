@@ -76,7 +76,7 @@ function draw() {
           <button class="btn ghost lg lc-demo" id="demo" ${waiting || syncing ? 'disabled' : ''}>${icon('eye', 'sm')}Посмотреть демо</button>
           <p class="lc-demo-note faint">В демо-режиме все данные вымышлены.</p>
           <div class="lc-foot">${icon('shield', 'sm')}<span>При входе через окно e-klase kDiary не видит пароль. Данные загружаются напрямую с e-klase.lv.</span></div>
-          <button class="btn quiet sm lc-report" id="report">${icon('flag', 'sm')}Сообщить о проблеме</button>
+          <button class="btn quiet sm lc-report" id="report" ${ctx.state.serverDown ? 'disabled' : ''}>${icon('flag', 'sm')}Сообщить о проблеме</button>
         </div>
       </section>
     </div>`);

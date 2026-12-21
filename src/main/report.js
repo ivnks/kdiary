@@ -1,6 +1,6 @@
 'use strict';
 // Отчёт о проблеме: версия, настройки и последние ошибки. Сам никуда не отправляется: пользователь видит
-// весь текст и нажимает «Отправить». Приёмник: server/Reports.cs, адрес в package.json → reportUrl. Имени, школы, оценок, писем и логина здесь нет.
+// весь текст и нажимает «Отправить». Приёмник: server/Reports.cs, адрес в package.json → serverUrl. Имени, школы, оценок, писем и логина здесь нет.
 const MAX = 15;
 const errors = [];
 
@@ -39,13 +39,7 @@ function build({ version, os, electron, window, settings, status, fetchedAt }, n
   ].join('\n');
 }
 
-const pkg = require('../../package.json');
-// KDIARY_REPORT_URL нужен для проверки и действует только при запуске из исходников
-function address() {
-  const { app } = require('electron');
-  const u = (app && !app.isPackaged && process.env.KDIARY_REPORT_URL) || pkg.reportUrl || '';
-  return /^https:\/\/[\w.-]+$/.test(u) || (app && !app.isPackaged && /^http:\/\/127\.0\.0\.1:\d+$/.test(u)) ? u : null;
-}
+const { address } = require('./server');
 async function send(text, info) {
   const url = address();
   text = String(text || '').trim().slice(0, 1500);

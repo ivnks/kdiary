@@ -1,6 +1,10 @@
 // Список изменений, новые версии сверху. Показывается после обновления и из настроек («О программе»).
 // Для каждой версии нужны все три языка с одинаковым числом пунктов (test/i18n.test.js).
 export const CHANGELOG = [
+  { version: '0.4.2', date: '2026-12-21',
+    ru: ['Безымянная статистика: kDiary сообщает только версию, систему, язык и открыто ли окно. Имя, школа и данные дневника не отправляются. Выключить можно в настройках, раздел «Программа».', 'Если сервер kDiary недоступен, вверху появится красная плашка. Дневник при этом работает как обычно.'],
+    lv: ['Anonīma statistika: kDiary ziņo tikai versiju, sistēmu, valodu un to, vai logs ir atvērts. Vārds, skola un dienasgrāmatas dati netiek sūtīti. Izslēgt var iestatījumos, sadaļā «Programma».', 'Ja kDiary serveris nav pieejams, augšā parādās sarkans paziņojums. Dienasgrāmata turpina darboties kā parasti.'],
+    en: ['Anonymous statistics: kDiary reports only its version, your system, the language and whether the window is open. Your name, school and diary data are not sent. You can turn this off in the settings, in the App section.', 'If the kDiary server is unavailable, a red notice appears at the top. The diary keeps working as usual.'] },
   { version: '0.4.1', date: '2026-12-21',
     ru: [
       'Кот стал красивее. Он лазает по стенам, сидит на кнопках и карточках, а при смене раздела спрыгивает.',

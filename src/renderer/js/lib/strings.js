@@ -517,6 +517,12 @@ export const STRINGS = [
   ['Слишком много сообщений подряд. Попробуйте через 10 минут.', 'Pārāk daudz ziņu pēc kārtas. Mēģiniet pēc 10 minūtēm.', 'Too many messages in a row. Try again in 10 minutes.'],
   ['Не удалось отправить. Текст остался здесь: попробуйте позже или скопируйте отчёт.', 'Neizdevās nosūtīt. Teksts palika šeit: mēģiniet vēlāk vai nokopējiet ziņojumu.', 'Could not send. Your text is still here: try later or copy the report.'],
   ['Спасибо! Сообщение №{0} отправлено', 'Paldies! Ziņa Nr. {0} nosūtīta', 'Thank you! Message No. {0} sent'],
+  // 0.4.2
+  ['Сервер kDiary временно недоступен.', 'kDiary serveris īslaicīgi nav pieejams.', 'The kDiary server is temporarily unavailable.'],
+  ['Некоторые функции могут быть отключены.', 'Dažas funkcijas var būt atslēgtas.', 'Some features may be turned off.'],
+  ['Сервер kDiary временно недоступен. Попробуйте позже.', 'kDiary serveris īslaicīgi nav pieejams. Mēģiniet vēlāk.', 'The kDiary server is temporarily unavailable. Try again later.'],
+  ['Безымянная статистика', 'Anonīma statistika', 'Anonymous statistics'],
+  ['Помогает понять, сколько людей пользуется kDiary. Отправляются только версия программы, система, язык и открыто ли окно. Имя, школа и данные дневника не отправляются.', 'Palīdz saprast, cik cilvēku lieto kDiary. Tiek sūtīta tikai programmas versija, sistēma, valoda un tas, vai logs ir atvērts. Vārds, skola un dienasgrāmatas dati netiek sūtīti.', 'Helps to see how many people use kDiary. Only the app version, your system, the language and whether the window is open are sent. Your name, school and diary data are not.'],
 ];
 
 // Формы слов при числах. Ключ: русская форма для 1; латышская и английская пары: [один, много].

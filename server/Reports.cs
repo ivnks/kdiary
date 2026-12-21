@@ -1,5 +1,7 @@
-// kDiary Reports: принимает сообщения «Сообщить о проблеме» и показывает их в окне.
-// Слушает только 127.0.0.1: наружу его выводит cloudflared tunnel. Адреса отправителей не сохраняет.
+// Сервер kDiary: сайт, приём сообщений о проблемах и безымянная статистика. Всё видно в окне.
+// Слушает только 127.0.0.1: наружу его выводит cloudflared tunnel. Адреса посетителей не сохраняет.
+// Программа ходит на /health, /ping и /report, по остальным путям сайт (server/site, вшит в exe).
+// Статистика: программа присылает случайный номер запуска, версию, систему и язык. Кто именно, узнать нельзя.
 // Сборка: npm run dist:reports. Параметры: --port=8787  --data=<папка>  --hidden
 using System;
 using System.Collections.Generic;
@@ -68,12 +70,76 @@ class Limiter {
   }
 }
 
-// Маленький HTTP-сервер: GET / для проверки и POST /report. Остальное отвечает 404.
+class Day { public int people { get; set; } public int fresh { get; set; } public int launches { get; set; } public int visits { get; set; } public int peak { get; set; } }
+class Totals {
+  public int installs { get; set; } public int launches { get; set; } public int visits { get; set; }
+  public int setup { get; set; } public int updates { get; set; } public string github { get; set; }
+  public Dictionary<string, Day> days { get; set; }
+}
+class Session { public string Version, Os, Lang; public bool Open; public DateTime Since, Last; }
+
+// Кто сейчас в программе (по случайному номеру запуска, только в памяти) и счётчики по дням (stats.json)
+class Stats {
+  static readonly TimeSpan Alive = TimeSpan.FromMinutes(5);
+  readonly string file; readonly object gate = new object(); readonly Dictionary<string, Session> now = new Dictionary<string, Session>(); bool dirty;
+  readonly Dictionary<string, int> hits = new Dictionary<string, int>(); DateTime window = DateTime.UtcNow;
+  public readonly Totals All;
+  public Stats(string dir) {
+    file = Path.Combine(dir, "stats.dat");
+    try { All = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Totals>(File.ReadAllText(file, Encoding.UTF8)); }
+    catch (Exception) { if (File.Exists(file)) File.Copy(file, file + ".bad", true); }
+    if (All == null) All = new Totals(); if (All.days == null) All.days = new Dictionary<string, Day>();
+    new Thread(() => { while (true) { Thread.Sleep(20000); Save(); } }) { IsBackground = true }.Start();
+    new Thread(() => { while (true) { GitHub(); Thread.Sleep(TimeSpan.FromMinutes(30)); } }) { IsBackground = true }.Start();
+  }
+  Day Today() { string k = DateTime.Now.ToString("yyyy-MM-dd"); Day d; if (!All.days.TryGetValue(k, out d)) All.days[k] = d = new Day(); return d; }
+  // Школа выходит в сеть с одного адреса, поэтому предел большой: он только от накрутки
+  bool Allow(string key, int max) {
+    if (DateTime.UtcNow - window > TimeSpan.FromMinutes(10)) { hits.Clear(); window = DateTime.UtcNow; }
+    int n; hits.TryGetValue(key, out n); if (n >= max || hits.Count > 50000) return false; hits[key] = n + 1; return true;
+  }
+  public bool Ping(string who, string id, string v, string os, string lang, bool open, bool launch, bool first, bool day) {
+    lock (gate) {
+      if (!Allow(who, 1500)) return false;
+      Session s; if (!now.TryGetValue(id, out s)) { if (now.Count >= 20000) return false; now[id] = s = new Session { Since = DateTime.Now }; }
+      s.Version = v; s.Os = os; s.Lang = lang; s.Open = open; s.Last = DateTime.UtcNow;
+      var d = Today();
+      if ((launch || first || day) && Allow("new " + who, 200)) { if (launch) { All.launches++; d.launches++; } if (first) { All.installs++; d.fresh++; } if (day) d.people++; }
+      Clean(); d.peak = Math.Max(d.peak, now.Count); dirty = true; return true;
+    }
+  }
+  public void Visit(string who) { lock (gate) if (Allow("site " + who, 60)) { All.visits++; Today().visits++; dirty = true; } }
+  void Clean() { foreach (var k in now.Where(x => DateTime.UtcNow - x.Value.Last > Alive).Select(x => x.Key).ToArray()) now.Remove(k); }
+  public Session[] Now() { lock (gate) { Clean(); return now.Values.OrderByDescending(s => s.Since).ToArray(); } }
+  public KeyValuePair<string, Day>[] Days() { lock (gate) { Today(); return All.days.OrderByDescending(d => d.Key, StringComparer.Ordinal).ToArray(); } }
+  public void Save() {
+    try {
+      string json; lock (gate) { if (!dirty) return; dirty = false; json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(All); }
+      File.WriteAllText(file + ".tmp", json, new UTF8Encoding(false)); if (File.Exists(file)) File.Replace(file + ".tmp", file, null); else File.Move(file + ".tmp", file);
+    } catch (Exception) { lock (gate) dirty = true; }
+  }
+  // Сколько раз скачали: считает сам GitHub, список релизов открыт для всех
+  void GitHub() {
+    try {
+      ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
+      string json; using (var w = new WebClient { Encoding = Encoding.UTF8 }) { w.Headers["User-Agent"] = "kDiary-Server"; json = w.DownloadString("https://api.github.com/repos/ivnks/kdiary/releases?per_page=100"); }
+      int a = 0, b = 0;
+      foreach (Dictionary<string, object> rel in new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<object[]>(json)) foreach (Dictionary<string, object> f in (System.Collections.IEnumerable)rel["assets"]) {
+        int n = Convert.ToInt32(f["download_count"]); if ((string)f["name"] == "kDiary-Setup.exe") a += n; else if ((string)f["name"] == "kDiary-app.zip") b += n;
+      }
+      lock (gate) { All.setup = a; All.updates = b; All.github = DateTime.Now.ToString("dd.MM HH:mm"); dirty = true; }
+    } catch (Exception) { /* нет сети: останутся прошлые числа */ }
+  }
+}
+
+class Reply { public int Code = 200; public string Type = "application/json; charset=utf-8"; public byte[] Body; public bool Head; public static Reply Json(string s) { return new Reply { Body = Encoding.UTF8.GetBytes(s) }; } }
+
+// Маленький HTTP-сервер. GET /: сайт или проверка связи; GET /health; POST /report и /ping. Остальное отвечает 404.
 class Server {
   const int MaxHead = 16 * 1024, MaxBody = 32 * 1024;
-  readonly Store store; readonly Action<Report> added; readonly Limiter limit = new Limiter(5, 300); readonly SemaphoreSlim slots = new SemaphoreSlim(24);
+  readonly Store store; readonly Stats stats; readonly Action<Report> added; readonly Limiter limit = new Limiter(5, 300); readonly SemaphoreSlim slots = new SemaphoreSlim(48);
   TcpListener tcp;
-  public Server(Store s, Action<Report> onAdded) { store = s; added = onAdded; }
+  public Server(Store s, Stats st, Action<Report> onAdded) { store = s; stats = st; added = onAdded; }
   public void Start(int port) {
     tcp = new TcpListener(IPAddress.Loopback, port); tcp.ExclusiveAddressUse = true; tcp.Start();
     new Thread(() => { while (true) { try { var c = tcp.AcceptTcpClient(); slots.Wait(); ThreadPool.QueueUserWorkItem(_ => { try { Serve(c); } catch { } finally { c.Close(); slots.Release(); } }); } catch (SocketException) { Thread.Sleep(200); } catch (ObjectDisposedException) { return; } } }) { IsBackground = true }.Start();
@@ -83,13 +149,15 @@ class Server {
   void Serve(TcpClient c) {
     var s = c.GetStream(); s.ReadTimeout = 5000; s.WriteTimeout = 5000;
     var end = DateTime.UtcNow.AddSeconds(15);
-    int code = 200; string body;
-    try { body = Handle(s, end); }
-    catch (Bad e) { code = e.Code; body = "{\"ok\":false}"; }
-    var b = Encoding.UTF8.GetBytes(body);
+    Reply r;
+    try { r = Handle(s, end); }
+    catch (Bad e) { r = Reply.Json("{\"ok\":false}"); r.Code = e.Code; }
+    var b = r.Body; int code = r.Code;
     string name = code == 200 ? "OK" : code == 404 ? "Not Found" : code == 413 ? "Payload Too Large" : code == 429 ? "Too Many Requests" : code == 500 ? "Internal Server Error" : "Bad Request";
-    var h = Encoding.ASCII.GetBytes("HTTP/1.1 " + code + " " + name + "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + b.Length + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
-    s.Write(h, 0, h.Length); s.Write(b, 0, b.Length); s.Flush();
+    bool page = r.Type.StartsWith("text/html");
+    var h = Encoding.ASCII.GetBytes("HTTP/1.1 " + code + " " + name + "\r\nContent-Type: " + r.Type + "\r\nContent-Length: " + b.Length + "\r\nCache-Control: " + (page ? "no-cache" : "no-store") + "\r\nX-Content-Type-Options: nosniff\r\n"
+      + (page ? "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nReferrer-Policy: no-referrer\r\n" : "") + "Connection: close\r\n\r\n");
+    s.Write(h, 0, h.Length); if (!r.Head) s.Write(b, 0, b.Length); s.Flush();
     c.Client.Shutdown(SocketShutdown.Send);
     var rest = new byte[4096]; s.ReadTimeout = 500; try { for (int i = 0; i < 16 && s.Read(rest, 0, rest.Length) > 0; i++) { } } catch (IOException) { }
   }
@@ -103,15 +171,28 @@ class Server {
     var buf = new byte[4096];
     while (n > 0) { if (DateTime.UtcNow > end) throw new Bad(400); int k = s.Read(buf, 0, Math.Min(n, buf.Length)); if (k <= 0) throw new Bad(400); to.Write(buf, 0, k); n -= k; }
   }
-  string Handle(Stream net, DateTime end) {
+  static byte[] Site(string path) {
+    using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("site" + path)) { if (s == null) return null; var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); }
+  }
+  static bool Flag(Dictionary<string, object> d, string k) { object o; return d.TryGetValue(k, out o) && o is bool && (bool)o; }
+
+  Reply Handle(Stream net, DateTime end) {
     var s = new BufferedStream(net, 8192);
     int left = MaxHead; var first = Line(s, end, ref left).Split(' ');
     if (first.Length != 3) throw new Bad(400);
     var head = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     for (string l; (l = Line(s, end, ref left)) != "";) { int i = l.IndexOf(':'); if (i > 0) head[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); }
     string path = first[1].Split('?')[0], v;
-    if (first[0] == "GET" && path == "/") return "{\"ok\":true,\"app\":\"kDiary Reports\"}";
-    if (first[0] != "POST" || path != "/report") throw new Bad(404);
+    string who; if (!head.TryGetValue("CF-Connecting-IP", out who)) who = "local";
+    if (first[0] == "GET" || first[0] == "HEAD") {
+      bool only = first[0] == "HEAD"; string host; if (!head.TryGetValue("Host", out host)) host = "";
+      if (path == "/health" || (path == "/" && host.StartsWith("api", StringComparison.OrdinalIgnoreCase))) { var j = Reply.Json("{\"ok\":true,\"app\":\"kDiary\"}"); j.Head = only; return j; }
+      var page = host.StartsWith("api", StringComparison.OrdinalIgnoreCase) ? null : Site(path == "/" ? "/index.html" : path);
+      if (page == null) throw new Bad(404);
+      if (path == "/" && !only) stats.Visit(who);
+      return new Reply { Body = page, Head = only, Type = path == "/" || path.EndsWith(".html") ? "text/html; charset=utf-8" : path.EndsWith(".png") ? "image/png" : path.EndsWith(".svg") ? "image/svg+xml" : "application/octet-stream" };
+    }
+    if (first[0] != "POST" || (path != "/report" && path != "/ping")) throw new Bad(404);
     if (!head.TryGetValue("Content-Type", out v) || !v.StartsWith("application/json", StringComparison.OrdinalIgnoreCase)) throw new Bad(400);
 
     var body = new MemoryStream();
@@ -125,13 +206,19 @@ class Server {
 
     Dictionary<string, object> d;
     try { d = new JavaScriptSerializer { RecursionLimit = 8 }.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(body.ToArray())); } catch { throw new Bad(400); }
+    if (d == null) throw new Bad(400);
+    if (path == "/ping") {
+      string id = Field(d, "s", 40), ver = Field(d, "v", 16);
+      if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[0-9a-f]{32}$") || !System.Text.RegularExpressions.Regex.IsMatch(ver, @"^\d+\.\d+\.\d+$")) throw new Bad(400);
+      if (!stats.Ping(who, id, ver, Field(d, "os", 24), Field(d, "lang", 4), Flag(d, "open"), Flag(d, "launch"), Flag(d, "first"), Flag(d, "day"))) throw new Bad(429);
+      return Reply.Json("{\"ok\":true}");
+    }
     string text = Field(d, "text", 2000), info = Field(d, "info", 8000);
     if (text == "") throw new Bad(400);
-    string who; if (!head.TryGetValue("CF-Connecting-IP", out who)) who = "local";
     if (!limit.Allow(who)) throw new Bad(429);
     Report r; try { r = store.Add(text, info); } catch { throw new Bad(500); }
     added(r);
-    return "{\"ok\":true,\"id\":" + r.id + "}";
+    return Reply.Json("{\"ok\":true,\"id\":" + r.id + "}");
   }
   static string Field(Dictionary<string, object> d, string k, int max) {
     object o; string t = d != null && d.TryGetValue(k, out o) ? o as string : null; if (t == null) return "";
@@ -143,26 +230,19 @@ class Server {
 class Win : Form {
   static readonly Color Bg = Color.FromArgb(13, 13, 16), Panel = Color.FromArgb(23, 23, 27), Line = Color.FromArgb(44, 44, 52), Fg = Color.FromArgb(245, 245, 247), Dim = Color.FromArgb(168, 168, 179), Accent = Color.FromArgb(139, 92, 246);
   static readonly string[] Codes = { "new", "work", "done" }, Names = { "Новое", "В работе", "Готово" };
-  readonly Store store; readonly int port; bool hidden, quit, told;
+  readonly Store store; readonly Stats stats; readonly int port; bool hidden, quit, told;
   readonly DataGridView grid = new DataGridView(); readonly TextBox view = new TextBox(), search = new TextBox();
   readonly ComboBox filter = new ComboBox(); readonly Label state = new Label(), count = new Label(); readonly NotifyIcon tray = new NotifyIcon();
   readonly List<Button> actions = new List<Button>();
+  readonly Panel mail = new Panel { Dock = DockStyle.Fill, BackColor = Bg }, numbers = new Panel { Dock = DockStyle.Fill, BackColor = Bg, Visible = false };
+  readonly DataGridView live = new DataGridView(), days = new DataGridView(); readonly Dictionary<string, Label> big = new Dictionary<string, Label>(); Button tabMail, tabStats;
 
-  public Win(Store s, int p, bool h) {
-    store = s; port = p; hidden = h;
-    Text = "kDiary: сообщения о проблемах"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+  public Win(Store s, Stats st, int p, bool h) {
+    store = s; stats = st; port = p; hidden = h;
+    Text = "kDiary: сервер"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
     AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9.5f); BackColor = Bg; ForeColor = Fg; ClientSize = new Size(1060, 660); MinimumSize = new Size(820, 480); StartPosition = FormStartPosition.CenterScreen;
 
-    grid.Dock = DockStyle.Fill; grid.ReadOnly = true; grid.AllowUserToAddRows = grid.AllowUserToDeleteRows = grid.AllowUserToResizeRows = grid.RowHeadersVisible = false;
-    grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect; grid.MultiSelect = true; grid.BorderStyle = BorderStyle.None; grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal; grid.GridColor = Line; grid.BackgroundColor = Bg;
-    grid.EnableHeadersVisualStyles = false; grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None; grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing; grid.ColumnHeadersHeight = 34; grid.RowTemplate.Height = 34;
-    grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle { BackColor = Bg, ForeColor = Dim, SelectionBackColor = Bg, SelectionForeColor = Dim };
-    grid.DefaultCellStyle = new DataGridViewCellStyle { BackColor = Bg, ForeColor = Fg, SelectionBackColor = Color.FromArgb(46, 36, 78), SelectionForeColor = Fg, Padding = new Padding(4, 0, 4, 0) };
-    foreach (var c in new[] { new { n = "№", w = 56 }, new { n = "Когда", w = 130 }, new { n = "Статус", w = 96 }, new { n = "Версия", w = 80 }, new { n = "Сообщение", w = 0 } }) {
-      var col = new DataGridViewTextBoxColumn { HeaderText = c.n, SortMode = DataGridViewColumnSortMode.NotSortable };
-      if (c.w > 0) col.Width = c.w; else col.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-      grid.Columns.Add(col);
-    }
+    Table(grid, "№:56", "Когда:130", "Статус:96", "Версия:80", "Сообщение:0"); grid.MultiSelect = true;
     grid.SelectionChanged += delegate { Show(One()); };
 
     view.Dock = DockStyle.Fill; view.Multiline = true; view.ReadOnly = true; view.ScrollBars = ScrollBars.Vertical; view.BorderStyle = BorderStyle.None; view.BackColor = Panel; view.ForeColor = Fg; view.Font = new Font("Consolas", 10f);
@@ -187,14 +267,51 @@ class Win : Form {
     top.Controls.AddRange(new Control[] { filter, find, search, count, auto, Btn("Открыть папку", delegate { System.Diagnostics.Process.Start("explorer.exe", "\"" + store.Dir + "\""); }) });
 
     state.Dock = DockStyle.Bottom; state.Height = 28; state.TextAlign = ContentAlignment.MiddleLeft; state.Padding = new Padding(10, 0, 0, 0); state.ForeColor = Dim; state.BackColor = Panel;
-    Controls.Add(split); Controls.Add(top); Controls.Add(state);
+    mail.Controls.Add(split); mail.Controls.Add(top);
+    BuildStats();
+    var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 8, 8, 4), BackColor = Panel };
+    tabMail = Btn("Сообщения", delegate { Tab(false); }); tabStats = Btn("Статистика", delegate { Tab(true); }); tabs.Controls.Add(tabMail); tabs.Controls.Add(tabStats);
+    Controls.Add(mail); Controls.Add(numbers); Controls.Add(tabs); Controls.Add(state); Tab(false);
+    var tick = new System.Windows.Forms.Timer { Interval = 5000 }; tick.Tick += delegate { if (Visible && numbers.Visible) FillStats(); }; tick.Start();
 
-    tray.Icon = Icon; tray.Text = "kDiary: сообщения"; tray.Visible = true; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Open(); }; tray.BalloonTipClicked += delegate { Open(); };
+    tray.Icon = Icon; tray.Text = "kDiary: сервер"; tray.Visible = true; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Open(); }; tray.BalloonTipClicked += delegate { Open(); };
     tray.ContextMenu = new ContextMenu(new[] { new MenuItem("Открыть", delegate { Open(); }), new MenuItem("Выйти", delegate { quit = true; Close(); }) });
     var force = Handle;   // нужен, чтобы принимать сообщения и со спрятанным окном
     Fill();
-    try { new Server(store, r => BeginInvoke((Action)(() => { Fill(); tray.ShowBalloonTip(5000, "Новое сообщение №" + r.id, Short(r.text, 120), ToolTipIcon.None); }))).Start(port); state.Text = "Работает. Адрес для cloudflared: http://localhost:" + port; }
+    try { new Server(store, stats, r => BeginInvoke((Action)(() => { Fill(); tray.ShowBalloonTip(5000, "Новое сообщение №" + r.id, Short(r.text, 120), ToolTipIcon.None); }))).Start(port); state.Text = "Работает. Адрес для cloudflared: http://localhost:" + port; }
     catch (SocketException) { state.Text = "Порт " + port + " занят другой программой. Запустите с другим: --port=8790"; state.ForeColor = Color.FromArgb(255, 143, 146); }
+  }
+  static void Table(DataGridView g, params string[] cols) {
+    g.Dock = DockStyle.Fill; g.ReadOnly = true; g.AllowUserToAddRows = g.AllowUserToDeleteRows = g.AllowUserToResizeRows = g.RowHeadersVisible = false;
+    g.SelectionMode = DataGridViewSelectionMode.FullRowSelect; g.MultiSelect = false; g.BorderStyle = BorderStyle.None; g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal; g.GridColor = Line; g.BackgroundColor = Bg;
+    g.EnableHeadersVisualStyles = false; g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None; g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing; g.ColumnHeadersHeight = 34; g.RowTemplate.Height = 34;
+    g.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle { BackColor = Bg, ForeColor = Dim, SelectionBackColor = Bg, SelectionForeColor = Dim };
+    g.DefaultCellStyle = new DataGridViewCellStyle { BackColor = Bg, ForeColor = Fg, SelectionBackColor = Color.FromArgb(46, 36, 78), SelectionForeColor = Fg, Padding = new Padding(4, 0, 4, 0) };
+    foreach (var c in cols) {
+      var p = c.Split(':'); int w = int.Parse(p[1]); var col = new DataGridViewTextBoxColumn { HeaderText = p[0], SortMode = DataGridViewColumnSortMode.NotSortable };
+      if (w > 0) col.Width = w; else col.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill; g.Columns.Add(col);
+    }
+  }
+  void Tab(bool st) { numbers.Visible = st; mail.Visible = !st; tabStats.BackColor = st ? Accent : Panel; tabMail.BackColor = st ? Panel : Accent; if (st) FillStats(); }
+  void BuildStats() {
+    var cards = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 8, 8, 4), BackColor = Bg };
+    foreach (var c in new[] { "now:сейчас в программе", "open:из них с открытым окном", "today:открывали сегодня", "installs:всего людей", "launches:всего запусков", "setup:скачали установщик", "updates:скачали обновлений", "visits:открыли сайт сегодня" }) {
+      var p = c.Split(':'); var box = new TableLayoutPanel { AutoSize = true, MinimumSize = new Size(196, 0), BackColor = Panel, Margin = new Padding(4), Padding = new Padding(10, 6, 10, 8), ColumnCount = 1 };
+      var n = new Label { AutoSize = true, Font = new Font("Segoe UI Semibold", 20f), ForeColor = Fg, Text = "0" }; big[p[0]] = n; box.Controls.Add(n); box.Controls.Add(new Label { AutoSize = true, ForeColor = Dim, Text = p[1] }); cards.Controls.Add(box);
+    }
+    Table(live, "В программе с:120", "Версия:80", "Система:0", "Язык:64", "Окно:90"); Table(days, "День:110", "Людей:0", "Новых:0", "Запусков:0", "Сразу:0", "Сайт:0");
+    var split = new SplitContainer { Dock = DockStyle.Fill, BackColor = Line, SplitterWidth = 2, Size = new Size(1060, 400) }; split.SplitterDistance = 520; split.Panel1.Controls.Add(live); split.Panel2.Controls.Add(days);
+    var note = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 44, Padding = new Padding(10, 5, 10, 0), ForeColor = Dim, BackColor = Bg, Text = "Имён здесь нет: программа присылает только версию, систему и язык. Люди и запуски считаются с версии 0.4.2, скачивания берутся с GitHub раз в полчаса. «Сразу»: больше всего людей одновременно." };
+    numbers.Controls.Add(split); numbers.Controls.Add(note); numbers.Controls.Add(cards);
+  }
+  void FillStats() {
+    var on = stats.Now(); var d = stats.Days(); var a = stats.All;
+    foreach (var x in new Dictionary<string, int> { { "now", on.Length }, { "open", on.Count(s => s.Open) }, { "today", d[0].Value.people }, { "installs", a.installs }, { "launches", a.launches }, { "setup", a.setup }, { "updates", a.updates }, { "visits", d[0].Value.visits } }) big[x.Key].Text = x.Value.ToString("N0");
+    int top1 = live.FirstDisplayedScrollingRowIndex, top2 = days.FirstDisplayedScrollingRowIndex;
+    live.Rows.Clear(); foreach (var s in on.Take(500)) live.Rows.Add(s.Since.ToString(s.Since.Date == DateTime.Today ? "HH:mm" : "dd.MM HH:mm"), s.Version, s.Os, s.Lang, s.Open ? "открыто" : "в трее");
+    days.Rows.Clear(); foreach (var x in d.Take(400)) days.Rows.Add(DateTime.ParseExact(x.Key, "yyyy-MM-dd", null).ToString("dd.MM.yyyy"), x.Value.people, x.Value.fresh, x.Value.launches, x.Value.peak, x.Value.visits);
+    if (top1 > 0 && top1 < live.Rows.Count) live.FirstDisplayedScrollingRowIndex = top1; if (top2 > 0 && top2 < days.Rows.Count) days.FirstDisplayedScrollingRowIndex = top2;
+    live.ClearSelection(); days.ClearSelection();
   }
   static Button Btn(string t, EventHandler f) {
     var b = new Button { Text = t, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Panel, ForeColor = Fg, Margin = new Padding(3), Padding = new Padding(4, 1, 4, 1) };
@@ -235,7 +352,7 @@ class Win : Form {
       if (!told) { told = true; tray.ShowBalloonTip(4000, "Приём сообщений продолжается", "Чтобы выйти совсем, нажмите на значок правой кнопкой.", ToolTipIcon.None); }
       return;
     }
-    tray.Visible = false; base.OnFormClosing(e); Application.Exit();
+    stats.Save(); tray.Visible = false; base.OnFormClosing(e); Application.Exit();
   }
 }
 
@@ -247,7 +364,7 @@ static class Program {
     bool fresh, made; var mutex = new Mutex(true, "Local\\kDiaryReports" + port, out fresh); var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\kDiaryReportsShow" + port, out made);
     if (!fresh) { show.Set(); return; }
     Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-    var w = new Win(new Store(dir), port, hidden);
+    var store = new Store(dir); var w = new Win(store, new Stats(dir), port, hidden);
     new Thread(() => { while (true) { show.WaitOne(); w.BeginInvoke((Action)w.Open); } }) { IsBackground = true }.Start();
     Application.Run(w); GC.KeepAlive(mutex);
   }

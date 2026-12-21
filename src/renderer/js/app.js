@@ -11,7 +11,7 @@ import { showSync, stepSync, hideSync, syncShown } from './lib/syncscreen.js';
 import { applyPet, petCheer } from './lib/pet.js';
 import { applyWinter } from './lib/winter.js';
 import { modalOpen, closeModal } from './lib/modal.js';
-import { showUpdate, showWhatsNew } from './views/updates.js';
+import { showUpdate, showServer, showWhatsNew } from './views/updates.js';
 import * as Home from './views/home.js';
 import * as Diary from './views/diary.js';
 import * as Grades from './views/grades.js';
@@ -35,7 +35,7 @@ const NO_LOCK = { on: false, locked: false, length: 0, wait: 0 };
 export const state = {
   route: 'boot', view: 'home',
   snapshot: null, settings: {}, status: { state: 'idle' }, online: navigator.onLine,
-  homeworkDone: {}, platform: 'win32', version: '', versions: {}, reportOnline: false, encryption: true,
+  homeworkDone: {}, platform: 'win32', version: '', versions: {}, reportOnline: false, serverDown: false, encryption: true,
   login: { saved: false, paused: false, username: '', available: false },   // автовход, без пароля
   lock: NO_LOCK,                                          // PIN-код
   subject: null, subjectBack: 'diary', subjectScroll: 0,   // страница предмета и откуда её открыли
@@ -72,7 +72,7 @@ export async function updateSettings(patch) {
   setState({ settings: s });
   applySettings(s);
   if ('lang' in patch) {
-    showUpdate();
+    showUpdate(); showServer(state.serverDown);
     // весь текст рисуется заново, прокрутка остаётся на месте
     if (state.route === 'login') Login.redraw();
     else if (state.route === 'lock') Lock.redraw();
@@ -327,6 +327,12 @@ window.kd.onStatus(status => {
   if (currentView && currentView.update) currentView.update(ctx(), 'status');
 });
 window.kd.onUpdate(v => showUpdate(v));
+window.kd.onServer(down => {
+  setState({ serverDown: down });
+  showServer(down);
+  for (const b of document.querySelectorAll('[data-report], #report')) b.disabled = down;
+  for (const n of document.querySelectorAll('[data-report-down]')) n.hidden = !down;
+});
 window.kd.onLock(lock => { setState({ lock }); if (state.route === 'app') showLock(); });
 window.kd.onNavigate(view => go(view));   // клик по уведомлению
 window.kd.onExpired(p => { if (state.route === 'lock' || (state.route === 'app' && !(state.snapshot && state.snapshot.demo))) onExpired((p && p.reason) || 'expired'); });
@@ -379,7 +385,7 @@ async function start() {
   if (init.platform === 'win32' || init.platform === 'linux') document.documentElement.style.setProperty('--win-controls', '138px');
   applySettings(init.settings);
   setState({
-    settings: init.settings, platform: init.platform, version: init.version, versions: init.versions, reportOnline: init.reportOnline, encryption: init.encryption,
+    settings: init.settings, platform: init.platform, version: init.version, versions: init.versions, reportOnline: init.reportOnline, serverDown: init.serverDown, encryption: init.encryption,
     snapshot: init.snapshot, status: init.status || { state: 'idle' }, homeworkDone: init.homeworkDone || {},
     route: init.lock.locked ? 'lock' : init.route === 'app' && init.snapshot ? 'app' : 'login',
     loginReason: init.reason, login: init.login, lock: init.lock, autostart: init.autostart || { available: false, on: false },
@@ -387,7 +393,7 @@ async function start() {
   if (init.view && VIEWS[init.view]) setState({ view: init.view });   // окно открыли щелчком по уведомлению
   render();
   const synced = init.first && state.route === 'app' && !init.offline ? syncOnOpen() : null;
-  showUpdate(init.update);
+  showUpdate(init.update); showServer(init.serverDown);
   const news = () => { window.kd.whatsNewSeen(); showWhatsNew(init.whatsNew); };
   if (init.whatsNew) { if (state.route === 'lock') afterUnlock = news; else Promise.resolve(synced).then(news); }
   if (init.route === 'app' && init.offline) toast(tr('Нет связи с e-klase. Показаны сохранённые данные.'), 'err', 4000);
